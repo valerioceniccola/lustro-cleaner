@@ -54,12 +54,25 @@ struct ContentView: View {
                         }
                         .padding(.horizontal, 10)
                     } else {
-                        Button { Task { await model.scan() } } label: {
-                            Label("Analizza ora", systemImage: "arrow.clockwise")
+                        let section = selection ?? .overview
+                        Button { Task { await model.scan(section: section) } } label: {
+                            Label(scanLabel(section), systemImage: "arrow.clockwise")
+                                .labelStyle(.titleAndIcon)
                         }
+                        .help(section == .overview ? "Analizza tutte le categorie" : "Analizza solo questa sezione")
                     }
                 }
             }
+        }
+    }
+}
+
+extension ContentView {
+    func scanLabel(_ section: SidebarItem) -> String {
+        switch section {
+        case .overview: "Analizza tutto"
+        case .timeMachine: "Aggiorna"
+        case .category: "Analizza di nuovo"
         }
     }
 }

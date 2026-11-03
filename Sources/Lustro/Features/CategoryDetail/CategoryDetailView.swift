@@ -16,6 +16,8 @@ struct CategoryDetailView: View {
                     }
                     HStack {
                         Text(category.summary).foregroundStyle(.secondary)
+                        Text("· analizzata \(category.scannedAt.formatted(.relative(presentation: .named)))")
+                            .foregroundStyle(.tertiary)
                         Spacer()
                         StatusBadge(category: category)
                     }

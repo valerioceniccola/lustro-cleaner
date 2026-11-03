@@ -8,9 +8,9 @@ public struct ScanReport: Codable, Sendable {
 
     public var version = ScanReport.currentVersion
     public let date: Date
-    public let disk: DiskInfo?
-    public let categories: [CategoryResult]
-    public let timeMachine: TimeMachineStatus
+    public var disk: DiskInfo?
+    public var categories: [CategoryResult]
+    public var timeMachine: TimeMachineStatus
 
     /// Totale recuperabile: solo voci pulibili, senza quelle `userOwned` o solo informative.
     public var recoverableBytes: Int64 {
@@ -20,6 +20,11 @@ public struct ScanReport: Codable, Sendable {
     }
 
     public func category(_ id: String) -> CategoryResult? { categories.first { $0.id == id } }
+
+    /// Sostituisce il risultato di una categoria dopo un'analisi parziale.
+    public mutating func replace(_ result: CategoryResult) {
+        if let i = categories.firstIndex(where: { $0.id == result.id }) { categories[i] = result }
+    }
 }
 
 public enum Scanner {
@@ -59,6 +64,17 @@ public enum Scanner {
             return out.compactMap { $0 }
         }
         return ScanReport(date: Date(), disk: DiskInfo.root(), categories: results, timeMachine: await tm)
+    }
+
+    /// Analizza una sola categoria. `nil` se l'ID non esiste.
+    public static func scan(categoryID: String, settings: ScanSettings = ScanSettings()) async -> CategoryResult? {
+        guard let cat = categories(settings: settings).first(where: { $0.id == categoryID }) else { return nil }
+        do {
+            return try await cat.scan(settings: settings)
+        } catch {
+            return CategoryResult(id: cat.id, title: cat.title, summary: "Errore nell'analisi",
+                                  groups: [], notes: [error.localizedDescription], threshold: nil)
+        }
     }
 
     public static var storeURL: URL {

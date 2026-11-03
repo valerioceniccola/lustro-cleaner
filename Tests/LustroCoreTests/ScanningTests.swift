@@ -322,3 +322,23 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect((try? dec.decode(ScanReport.self, from: Data(old.utf8))) == nil)
     }
 }
+
+@Suite struct PartialScanTests {
+    @Test func scansOnlyTheRequestedCategory() async throws {
+        let s = try Sandbox()
+        try s.file("p/node_modules/a.js", bytes: 4096)
+        try s.file("p/package-lock.json", mtime: daysAgo(400))
+        try s.dir("p", mtime: daysAgo(400))
+        let result = try #require(await Scanner.scan(categoryID: "dormantProjects", settings: ScanSettings(projectRoots: [s.root])))
+        #expect(result.items.map(\.title) == ["p"])
+        #expect(await Scanner.scan(categoryID: "nope") == nil)
+    }
+
+    @Test func replaceUpdatesOnlyThatCategory() {
+        let a = CategoryResult(id: "a", title: "A", summary: "vecchio", groups: [], threshold: nil)
+        let b = CategoryResult(id: "b", title: "B", summary: "b", groups: [], threshold: nil)
+        var report = ScanReport(date: Date(), disk: nil, categories: [a, b], timeMachine: TimeMachineStatus(latestBackup: nil, snapshots: []))
+        report.replace(CategoryResult(id: "a", title: "A", summary: "nuovo", groups: [], threshold: nil))
+        #expect(report.categories.map(\.summary) == ["nuovo", "b"])
+    }
+}

@@ -69,4 +69,27 @@ final class AppModel {
         isScanning = false
         progress = nil
     }
+
+    /// Rianalizza solo una sezione: una categoria o Time Machine. Senza un'analisi completa alle spalle, fa tutto.
+    func scan(section: SidebarItem) async {
+        guard !isScanning else { return }
+        guard var updated = report else { return await scan() }
+        isScanning = true
+        switch section {
+        case .category(let id):
+            progress = "Analizzo \(updated.category(id)?.title ?? "la categoria")…"
+            if let result = await Scanner.scan(categoryID: id, settings: settings) { updated.replace(result) }
+        case .timeMachine:
+            progress = "Leggo Time Machine…"
+            updated.timeMachine = await Task.detached { TimeMachineStatus.read() }.value
+        case .overview:
+            isScanning = false
+            return await scan()
+        }
+        updated.disk = DiskInfo.root()
+        report = updated
+        try? Scanner.save(updated)
+        isScanning = false
+        progress = nil
+    }
 }
