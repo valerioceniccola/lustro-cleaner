@@ -12,6 +12,29 @@ struct CategoryDetailView: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+            list
+            // Come negli step della pulizia guidata: l'azione principale in basso a destra.
+            if canClean {
+                Footer {
+                    Text("Le voci si scelgono nel passo successivo, con le stesse regole della pulizia guidata.")
+                        .font(.callout).foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        model.startGuided(only: category.id)
+                        model.pendingSelection = .guided
+                    } label: {
+                        Label("Pulisci questa categoria\(model.settings.dryRun ? " (prova)" : "")…", systemImage: "wand.and.sparkles")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isScanning)
+                }
+            }
+        }
+        .navigationTitle(category.title)
+    }
+
+    private var list: some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
@@ -28,17 +51,6 @@ struct CategoryDetailView: View {
                         StatusBadge(category: category)
                     }
                     CategoryInfoLine(categoryID: category.id)
-                    if canClean {
-                        Button {
-                            model.startGuided(only: category.id)
-                            model.pendingSelection = .guided
-                        } label: {
-                            Label("Pulisci questa categoria\(model.settings.dryRun ? " (prova)" : "")…", systemImage: "wand.and.sparkles")
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(model.isScanning)
-                        .padding(.top, 4)
-                    }
                     ForEach(category.notes, id: \.self) { note in
                         Label(note, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                     }
@@ -61,7 +73,6 @@ struct CategoryDetailView: View {
                 Text("Niente da segnalare.").foregroundStyle(.secondary)
             }
         }
-        .navigationTitle(category.title)
     }
 }
 
