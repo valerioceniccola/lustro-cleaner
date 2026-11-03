@@ -1,0 +1,81 @@
+import Foundation
+
+/// 2 · Cache dei package manager — `regenerable`, si puliscono solo con i comandi ufficiali.
+public struct PackageManagersCategory: CleanupCategory {
+    public let id = "packageManagers"
+    public let title = "Package manager"
+    public static let threshold: Int64 = 5 * GB.one
+
+    public init() {}
+
+    public struct Tool: Sendable {
+        public let name: String
+        public let executable: String?        // nil: non serve un eseguibile (es. SPM)
+        public let paths: [URL]
+        public let action: CleanupAction
+    }
+
+    public static var tools: [Tool] {
+        let h = Paths.home
+        return [
+            Tool(name: "Homebrew", executable: "brew",
+                 paths: [h.appendingPathComponent("Library/Caches/Homebrew")],
+                 action: .officialCommand(["brew", "cleanup", "--prune=all"])),
+            Tool(name: "npm", executable: "npm",
+                 paths: [h.appendingPathComponent(".npm")],
+                 action: .officialCommand(["npm", "cache", "clean", "--force"])),
+            Tool(name: "Yarn", executable: "yarn",
+                 paths: [h.appendingPathComponent("Library/Caches/Yarn"), h.appendingPathComponent(".yarn/berry/cache")],
+                 action: .officialCommand(["yarn", "cache", "clean"])),
+            Tool(name: "pnpm", executable: "pnpm",
+                 paths: [h.appendingPathComponent("Library/pnpm/store")],
+                 action: .officialCommand(["pnpm", "store", "prune"])),
+            Tool(name: "Bun", executable: "bun",
+                 paths: [h.appendingPathComponent(".bun/install/cache")],
+                 action: .officialCommand(["bun", "pm", "cache", "rm"])),
+            Tool(name: "CocoaPods", executable: "pod",
+                 paths: [h.appendingPathComponent("Library/Caches/CocoaPods")],
+                 action: .officialCommand(["pod", "cache", "clean", "--all"])),
+            Tool(name: "Swift PM", executable: nil,
+                 paths: [h.appendingPathComponent("Library/Caches/org.swift.swiftpm"), h.appendingPathComponent("Library/org.swift.swiftpm")],
+                 action: .emptyFolderContents),
+        ]
+    }
+
+    public var allowedRoots: [URL] { Self.tools.flatMap(\.paths) }
+
+    public func scan(settings: ScanSettings) async throws -> CategoryResult {
+        var items: [CleanupItem] = []
+        var notes: [String] = []
+        for tool in Self.tools {
+            let existing = tool.paths.filter { exists($0.path) }
+            // Se il tool non è installato la riga non compare (le cache di SPM non hanno un comando).
+            if let exe = tool.executable, Shell.which(exe) == nil {
+                if !existing.isEmpty { notes.append("\(tool.name): cache presente ma comando `\(exe)` non trovato.") }
+                continue
+            }
+            let sizes = await SizeCalculator.allocatedBytes(existing)
+            for (url, size) in zip(existing, sizes) {
+                guard let size else {
+                    notes.append("\(tool.name): \(Paths.short(url.path)) non leggibile.")
+                    continue
+                }
+                items.append(CleanupItem(
+                    categoryID: id,
+                    title: existing.count > 1 ? "\(tool.name) · \(url.lastPathComponent)" : tool.name,
+                    url: url,
+                    kind: tool.name,
+                    sizeBytes: size,
+                    safety: .regenerable,
+                    action: tool.action,
+                    preselected: true
+                ))
+            }
+        }
+        let names = items.filter { $0.sizeBytes > 1024 * 1024 }.map(\.kind)
+        let summary = names.isEmpty ? "Cache vuote" : NSOrderedSet(array: names).array.map { "\($0)" }.joined(separator: ", ")
+        return CategoryResult(id: id, title: title, summary: summary,
+                              groups: [ItemGroup(id: id, title: title, items: items)],
+                              notes: notes, threshold: Self.threshold)
+    }
+}

@@ -1,0 +1,324 @@
+import Foundation
+import Testing
+@testable import LustroCore
+
+/// Struttura di cartelle finta in una directory temporanea, rimossa alla fine.
+final class Sandbox {
+    let root: URL
+    let fm = FileManager.default
+
+    init() throws {
+        root = fm.temporaryDirectory.appendingPathComponent("lustro-tests-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+    }
+
+    deinit { try? fm.removeItem(at: root) }
+
+    @discardableResult
+    func dir(_ path: String, mtime: Date? = nil) throws -> URL {
+        let url = root.appendingPathComponent(path)
+        try fm.createDirectory(at: url, withIntermediateDirectories: true)
+        if let mtime { try fm.setAttributes([.modificationDate: mtime], ofItemAtPath: url.path) }
+        return url
+    }
+
+    @discardableResult
+    func file(_ path: String, bytes: Int = 10, mtime: Date? = nil) throws -> URL {
+        let url = root.appendingPathComponent(path)
+        try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(repeating: 0x61, count: bytes).write(to: url)
+        if let mtime { try fm.setAttributes([.modificationDate: mtime], ofItemAtPath: url.path) }
+        return url
+    }
+
+    func duKB(_ url: URL) -> Int64 {
+        let out = Shell.run(URL(fileURLWithPath: "/usr/bin/du"), ["-sk", url.path])!
+        return Int64(out.stdout.split(separator: "\t").first!)!
+    }
+}
+
+func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 86400 - 3600)) }
+
+@Suite struct SizeCalculatorTests {
+    @Test func matchesDuOnPlainTree() throws {
+        let s = try Sandbox()
+        try s.file("a/one.bin", bytes: 100_000)
+        try s.file("a/b/two.bin", bytes: 5_000)
+        try s.file("a/b/c/three.bin", bytes: 1)
+        #expect(SizeCalculator.kilobytes(s.root.appendingPathComponent("a")) == s.duKB(s.root.appendingPathComponent("a")))
+    }
+
+    @Test func countsHardlinksOnce() throws {
+        let s = try Sandbox()
+        let original = try s.file("t/original.bin", bytes: 200_000)
+        try s.fm.linkItem(at: original, to: s.root.appendingPathComponent("t/link.bin"))
+        let single = try Sandbox()
+        try single.file("t/original.bin", bytes: 200_000)
+        #expect(SizeCalculator.kilobytes(s.root.appendingPathComponent("t")) == SizeCalculator.kilobytes(single.root.appendingPathComponent("t")))
+        #expect(SizeCalculator.kilobytes(s.root.appendingPathComponent("t")) == s.duKB(s.root.appendingPathComponent("t")))
+    }
+
+    @Test func doesNotFollowSymlinks() throws {
+        let s = try Sandbox()
+        try s.file("big/data.bin", bytes: 500_000)
+        try s.dir("t")
+        try s.fm.createSymbolicLink(at: s.root.appendingPathComponent("t/link"), withDestinationURL: s.root.appendingPathComponent("big"))
+        let kb = try #require(SizeCalculator.kilobytes(s.root.appendingPathComponent("t")))
+        #expect(kb < 100)
+        #expect(kb == s.duKB(s.root.appendingPathComponent("t")))
+    }
+
+    @Test func missingPathIsNil() {
+        #expect(SizeCalculator.allocatedBytes(URL(fileURLWithPath: "/nonexistent/lustro")) == nil)
+    }
+
+    @Test func unreadableRootIsNil() throws {
+        let s = try Sandbox()
+        let d = try s.dir("locked")
+        try s.file("locked/x.bin")
+        chmod(d.path, 0)
+        defer { chmod(d.path, 0o755) }
+        #expect(SizeCalculator.allocatedBytes(d) == nil)
+    }
+
+    @Test func scriptFormatting() {
+        #expect(ByteFormat.script(kilobytes: 8) == "8 KB")
+        #expect(ByteFormat.script(kilobytes: 1024) == "1 MB")
+        #expect(ByteFormat.script(kilobytes: 788_480) == "770 MB")
+        #expect(ByteFormat.script(kilobytes: 1_887_437) == "1.8 GB")
+        #expect(ByteFormat.string(8 * 1_073_741_824) == "8,0 GB")
+    }
+}
+
+@Suite struct ProjectScannerTests {
+    @Test func findsTargetsAndPrunes() throws {
+        let s = try Sandbox()
+        try s.file("p1/node_modules/dep/node_modules/inner/index.js")   // annidata: non va trovata
+        try s.dir("p2/.next")
+        try s.dir("p3/ios/Pods")
+        try s.dir("p3/android/build")
+        try s.dir("p4/Pods")                       // Pods fuori da ios: fermata ma scartata
+        try s.dir("p5/build/node_modules")         // dentro build: non raggiunta, come con -prune
+        try s.dir("p6/.hidden/node_modules")       // cartella nascosta: saltata
+        try s.dir("p7/Tool.app/node_modules")      // bundle: saltato
+        try s.dir("p8/Foto.photoslibrary/node_modules")
+
+        let targets = Set(ProjectScanner.targets(under: s.root).map { $0.path.replacingOccurrences(of: s.root.path + "/", with: "") })
+        #expect(targets == ["p1/node_modules", "p2/.next", "p3/ios/Pods", "p3/android/build", "p4/Pods", "p5/build"])
+
+        let found = Set(ProjectScanner.scan(root: s.root).map(\.kind))
+        #expect(found == ["node_modules", ".next", "ios/Pods", "android/build"])
+    }
+
+    @Test func excludedFoldersAreSkipped() throws {
+        let s = try Sandbox()
+        try s.dir("keep/node_modules")
+        try s.dir("skip/node_modules")
+        let found = ProjectScanner.scan(root: s.root, excluded: [s.root.appendingPathComponent("skip")])
+        #expect(found.map(\.project.lastPathComponent) == ["keep"])
+    }
+
+    @Test func ageIsMostRecentOfProjectFiles() throws {
+        let s = try Sandbox()
+        try s.dir("old/node_modules", mtime: daysAgo(400))
+        try s.file("old/package.json", mtime: daysAgo(300))
+        try s.file("old/.git/index", mtime: daysAgo(200))
+        try s.dir("old/.git", mtime: daysAgo(400))
+        try s.dir("old", mtime: daysAgo(500))
+        let found = try #require(ProjectScanner.classify(s.root.appendingPathComponent("old/node_modules")))
+        #expect(Int(Date().timeIntervalSince(found.lastActivity)) / 86400 == 200)
+    }
+
+    @Test func podsProjectUsesPodfileLock() throws {
+        let s = try Sandbox()
+        try s.dir("app/ios/Pods")
+        try s.file("app/ios/Podfile.lock", mtime: daysAgo(10))
+        try s.dir("app", mtime: daysAgo(100))
+        let found = try #require(ProjectScanner.classify(s.root.appendingPathComponent("app/ios/Pods")))
+        #expect(found.project.lastPathComponent == "app")
+        #expect(Int(Date().timeIntervalSince(found.lastActivity)) / 86400 == 10)
+    }
+
+    @Test func dormantCategoryAppliesThresholds() async throws {
+        let s = try Sandbox()
+        try s.file("recent/node_modules/a.js", bytes: 4096)
+        try s.dir("recent/node_modules", mtime: daysAgo(5))
+        try s.dir("recent", mtime: daysAgo(5))
+        try s.file("medium/node_modules/a.js", bytes: 4096)
+        try s.dir("medium", mtime: daysAgo(90))
+        try s.file("ancient/node_modules/a.js", bytes: 4096)
+        try s.file("ancient/package-lock.json", mtime: daysAgo(400))
+        try s.dir("ancient", mtime: daysAgo(400))
+        try s.file("nolock/node_modules/a.js", bytes: 4096)
+        try s.file("nolock/package.json", mtime: daysAgo(400))
+        try s.dir("nolock", mtime: daysAgo(400))
+
+        let settings = ScanSettings(projectRoots: [s.root])
+        let result = try await DormantProjectsCategory(roots: [s.root]).scan(settings: settings)
+        let byProject = Dictionary(uniqueKeysWithValues: result.items.map { ($0.title, $0) })
+        #expect(Set(byProject.keys) == ["medium", "ancient", "nolock"])
+        #expect(byProject["medium"]?.preselected == false)
+        #expect(byProject["ancient"]?.preselected == true)
+        // Senza lockfile: mai preselezionato, confidenza incerta.
+        #expect(byProject["nolock"]?.preselected == false)
+        #expect(byProject["nolock"]?.confidence == .uncertain)
+        #expect(result.items.allSatisfy { $0.safety == .regenerable && $0.action == .moveToTrash })
+    }
+}
+
+@Suite struct LockfileTests {
+    @Test func findsLockfileInMonorepoParentButNotAboveRoot() throws {
+        let s = try Sandbox()
+        try s.file("pnpm-lock.yaml")                      // sopra la radice: non conta
+        try s.dir("root/mono/packages/web/node_modules")
+        try s.file("root/mono/pnpm-lock.yaml")
+        try s.dir("root/solo/node_modules")
+        let root = s.root.appendingPathComponent("root")
+        let found = Dictionary(uniqueKeysWithValues: ProjectScanner.scan(root: root).map { ($0.project.lastPathComponent, $0) })
+        #expect(found["web"]?.lockfile?.lastPathComponent == "pnpm-lock.yaml")
+        #expect(found["solo"]?.lockfile == nil)
+    }
+
+    @Test func podsNeedPodfileLockBuildsNeedNothing() throws {
+        let s = try Sandbox()
+        try s.dir("a/ios/Pods")
+        try s.file("a/ios/Podfile.lock")
+        try s.dir("b/ios/Pods")
+        try s.dir("c/android/build")
+        let found = Dictionary(uniqueKeysWithValues: ProjectScanner.scan(root: s.root).map { ($0.project.lastPathComponent, $0) })
+        #expect(found["a"]?.lockfile != nil)
+        #expect(found["b"]?.lockfile == nil)
+        #expect(found["c"]?.kind == "android/build")
+    }
+}
+
+@Suite struct PathPolicyTests {
+    let home = URL(fileURLWithPath: "/Users/test")
+
+    @Test func allowsOnlyInsideRoots() {
+        let p = PathPolicy(home: home)
+        let roots = [URL(fileURLWithPath: "/Users/test/Developer")]
+        #expect(p.allows(URL(fileURLWithPath: "/Users/test/Developer/a/node_modules"), roots: roots))
+        #expect(p.allows(URL(fileURLWithPath: "/Users/test/Developer"), roots: roots))
+        #expect(!p.allows(URL(fileURLWithPath: "/Users/test/Developer2/x"), roots: roots))
+        #expect(!p.allows(URL(fileURLWithPath: "/Users/test/Developer/../Documents"), roots: roots))
+    }
+
+    @Test func userExclusionsWin() {
+        let p = PathPolicy(home: home, excluded: [URL(fileURLWithPath: "/Users/test/Developer/keep")])
+        let roots = [URL(fileURLWithPath: "/Users/test/Developer")]
+        #expect(!p.allows(URL(fileURLWithPath: "/Users/test/Developer/keep/node_modules"), roots: roots))
+        #expect(p.isExcluded(URL(fileURLWithPath: "/Users/test/Developer/keep")))
+    }
+
+    @Test func blacklist() {
+        let p = PathPolicy(home: home)
+        for path in ["/System/Library", "/usr/bin", "/Users/test", "/Users/test/Documents/a",
+                     "/Users/test/Desktop", "/Users/test/Library/Mobile Documents/x", "/Users/test/Library/Mail",
+                     "/Users/test/Pictures/Foto.photoslibrary/originals", "/", "/Library/Apple/x"] {
+            #expect(p.isBlacklisted(URL(fileURLWithPath: path)), "\(path)")
+        }
+        for path in ["/Users/test/Developer/a/node_modules", "/Users/test/Library/Caches/com.spotify.client",
+                     "/Users/test/DocumentsOld"] {
+            #expect(!p.isBlacklisted(URL(fileURLWithPath: path)), "\(path)")
+        }
+    }
+
+    @Test func resolvesSymlinksBeforeComparing() throws {
+        let s = try Sandbox()
+        let real = try s.dir("real/inside")
+        let link = s.root.appendingPathComponent("link")
+        try s.fm.createSymbolicLink(at: link, withDestinationURL: s.root.appendingPathComponent("real"))
+        let p = PathPolicy(home: home)
+        #expect(!p.allows(link.appendingPathComponent("inside"), roots: [s.root.appendingPathComponent("other")]))
+        #expect(p.allows(link.appendingPathComponent("inside"), roots: [real.deletingLastPathComponent()]))
+    }
+}
+
+@Suite struct ModelTests {
+    @Test func onlyRegenerableCanBePreselected() {
+        let a = CleanupItem(categoryID: "x", title: "a", url: nil, kind: "k", sizeBytes: 1,
+                            safety: .probablyUnused, action: .moveToTrash, preselected: true)
+        let b = CleanupItem(categoryID: "x", title: "b", url: nil, kind: "k", sizeBytes: 1,
+                            safety: .regenerable, action: .moveToTrash, preselected: true)
+        #expect(!a.preselected)
+        #expect(b.preselected)
+    }
+
+    @Test func reportOnlyIsExcludedFromTotal() {
+        let item = CleanupItem(categoryID: "x", title: "chrome", url: nil, kind: "k", sizeBytes: 100,
+                               safety: .regenerable, action: .reportOnly)
+        let group = ItemGroup(id: "g", title: "g", items: [item])
+        #expect(item.excludedFromTotal)
+        #expect(group.totalBytes == 0)
+    }
+
+    @Test func orphanLaunchServices() throws {
+        let s = try Sandbox()
+        let dir = try s.dir("LaunchDaemons")
+        try (["Program": "/Applications/Gone.app/Contents/MacOS/gone"] as NSDictionary)
+            .write(to: dir.appendingPathComponent("gone.plist"))
+        try (["ProgramArguments": ["/bin/ls", "-l"]] as NSDictionary)
+            .write(to: dir.appendingPathComponent("ok.plist"))
+        try (["ProgramArguments": ["relative-tool"]] as NSDictionary)
+            .write(to: dir.appendingPathComponent("relative.plist"))
+        let orphans = LeftoversCategory.orphanServices(in: [dir])
+        #expect(orphans.map(\.plist.lastPathComponent) == ["gone.plist"])
+    }
+
+    @Test func timeMachineDateFromName() {
+        let d = TimeMachineStatus.date(fromName: "com.apple.TimeMachine.2026-11-01-041327.local")
+        #expect(d != nil)
+        #expect(TimeMachineStatus.date(fromName: "nothing") == nil)
+    }
+}
+
+@Suite struct UnusedAppsTests {
+    @Test func findsBundlesOneLevelDeepWithoutEnteringThem() throws {
+        let s = try Sandbox()
+        try s.dir("Applications/One.app/Contents")
+        try s.dir("Applications/One.app/Contents/Helpers/Inner.app")   // dentro un bundle: no
+        try s.dir("Applications/MAMP/MAMP.app")
+        try s.dir("Applications/MAMP/deep/Deeper.app")                 // due livelli: no
+        try s.dir("Applications/.Hidden.app")
+        try s.file("Applications/readme.txt")
+        let found = UnusedAppsCategory.bundles(in: [s.root.appendingPathComponent("Applications")])
+        #expect(found.map(\.lastPathComponent) == ["MAMP.app", "One.app"])
+    }
+
+    @Test func usageCluesTakeMostRecentDate() throws {
+        let s = try Sandbox()
+        try s.file("Library/Preferences/com.x.app.plist", mtime: daysAgo(300))
+        try s.dir("Library/Containers/com.x.app", mtime: daysAgo(400))
+        try s.file("Library/Containers/com.x.app/Data/Library/Preferences/com.x.app.plist", mtime: daysAgo(30))
+        try s.dir("Library/Containers/com.x.app", mtime: daysAgo(400))
+        let date = try #require(UnusedAppsCategory.usageClues(bundleID: "com.x.app", library: s.root.appendingPathComponent("Library")))
+        #expect(Int(Date().timeIntervalSince(date)) / 86400 == 30)
+        #expect(UnusedAppsCategory.usageClues(bundleID: "com.none", library: s.root.appendingPathComponent("Library")) == nil)
+        try s.dir("Library/Application Support/Postman", mtime: daysAgo(3))
+        let byName = try #require(UnusedAppsCategory.usageClues(bundleID: "com.postmanlabs.mac", name: "Postman",
+                                                                 library: s.root.appendingPathComponent("Library")))
+        #expect(Int(Date().timeIntervalSince(byName)) / 86400 == 3)
+    }
+
+    @Test func informationalCategoryShowsSizeButCountsNothing() {
+        let item = CleanupItem(categoryID: "unusedApps", title: "Big", url: nil, kind: "app", sizeBytes: 500,
+                               safety: .userOwned, action: .reportOnly)
+        let c = CategoryResult(id: "unusedApps", title: "App non usate", summary: "",
+                               groups: [ItemGroup(id: "g", title: "g", items: [item])], threshold: nil, informational: true)
+        #expect(c.totalBytes == 0)
+        #expect(c.displayBytes == 500)
+        #expect(c.status == .info)
+        let report = ScanReport(date: Date(), disk: nil, categories: [c], timeMachine: TimeMachineStatus(latestBackup: nil, snapshots: []))
+        #expect(report.recoverableBytes == 0)
+    }
+}
+
+@Suite struct ScanReportTests {
+    @Test func reportWithoutVersionIsRejected() throws {
+        let old = #"{"date":"2026-11-03T15:00:00Z","categories":[],"timeMachine":{"snapshots":[]}}"#
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        #expect((try? dec.decode(ScanReport.self, from: Data(old.utf8))) == nil)
+    }
+}
