@@ -4,16 +4,27 @@ import SwiftUI
 
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
+    @State private var confirmRealMode = false
 
     var body: some View {
         @Bindable var model = model
         Form {
             Section {
-                Toggle(isOn: .constant(true)) {
+                Toggle(isOn: Binding(
+                    get: { model.settings.dryRun },
+                    set: { on in if on { model.settings.dryRun = true } else { confirmRealMode = true } }
+                )) {
                     Text("Modalità prova")
-                    Text("Mostra cosa verrebbe fatto senza toccare nessun file. Si potrà disattivare quando arriveranno le azioni reali.")
+                    Text(model.settings.dryRun
+                         ? "Mostra cosa verrebbe fatto senza toccare nessun file. Prima di spegnerla, rileggi il Registro di qualche pulizia in prova."
+                         : "Spenta: le voci che si ricreano vanno davvero nel Cestino o si puliscono con i comandi ufficiali. Residui e file tuoi restano solo da valutare.")
                 }
-                .disabled(true)
+                .alert("Disattivare la modalità prova?", isPresented: $confirmRealMode) {
+                    Button("Disattiva", role: .destructive) { model.settings.dryRun = false }
+                    Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text("Dalla prossima pulizia guidata Lustro agirà davvero, ma solo su ciò che si ricrea: cartelle dei progetti e cache nel Cestino, cache dei package manager con i loro comandi. Ogni voce viene ricontrollata subito prima, e la puoi recuperare dal Cestino.")
+                }
 
                 LabeledContent {
                     Text("Sempre attivo").foregroundStyle(.secondary)

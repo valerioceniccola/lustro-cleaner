@@ -21,8 +21,10 @@ enum Availability: Equatable {
     case reportOnly
     /// L'utente l'ha già tolta da sé (§5.5).
     case removedByUser
-    /// Già fatta in questa sessione (in prova).
+    /// Già fatta in questa sessione.
     case done
+    /// Non ricreabile: per ora Lustro la tocca solo in prova (arriva con M4).
+    case notYet
 }
 
 struct StepOutcome {
@@ -30,7 +32,8 @@ struct StepOutcome {
     var skipped = false
 }
 
-/// Una pulizia guidata, dallo step 0 al riepilogo. In M2 è sempre in prova: scrive solo nel registro.
+/// Una pulizia guidata, dallo step 0 al riepilogo. La modalità (prova o reale) si fissa all'inizio
+/// e non cambia a metà, anche se nel frattempo si toccano le Impostazioni.
 @MainActor @Observable
 final class GuidedSession {
     static let categoryOrder = ["dormantProjects", "packageManagers", "appCaches", "leftovers", "forgottenFiles"]
@@ -44,8 +47,13 @@ final class GuidedSession {
     var manual: [String: [CleanupItem]] = [:]
     var runningBundleIDs: Set<String> = []
     private var doneKeys: Set<String> = []
+    let dryRun: Bool
+    /// Mentre esegue le azioni di uno step: la vista si blocca e mostra l'avanzamento.
+    private(set) var isWorking = false
+    private(set) var workProgress: String?
 
-    init(report: ScanReport) {
+    init(report: ScanReport, dryRun: Bool) {
+        self.dryRun = dryRun
         steps = [.safety] + Self.categoryOrder.filter { report.category($0) != nil }.map(GuidedStep.category) + [.summary]
         selected = Set(report.categories.flatMap(\.items).filter(\.preselected).map(\.key))
         refreshRunningApps()
@@ -66,6 +74,7 @@ final class GuidedSession {
         if doneKeys.contains(item.key) { return .done }
         if manual[item.categoryID]?.contains(where: { $0.key == item.key }) == true { return .removedByUser }
         if isProtected || item.action == .reportOnly || item.excludedFromTotal { return .reportOnly }
+        if !dryRun && item.safety != .regenerable { return .notYet }
         if item.safety != .regenerable && !backup.allowsNonRegenerable { return .needsBackup }
         if item.safety == .userOwned { return .oneAtATime }
         if let bundleID = item.requiresClosedApp, runningBundleIDs.contains(bundleID) {
@@ -85,19 +94,30 @@ final class GuidedSession {
         category.items.filter { selected.contains($0.key) && availability($0, isProtected: false, backup: backup) == .selectable }
     }
 
-    /// Esegue in prova: per ogni voce ricontrolla che esista ancora e scrive nel registro cosa verrebbe fatto.
-    func runDry(_ items: [CleanupItem], in category: CategoryResult, log: ActionLog) {
-        let entries = items.map { item in
-            let stillThere = item.url.map { FileStat.lstat($0.path) != nil } ?? true
-            return LogEntry(category: category.id, item: item.detail, action: item.action.logName, bytes: item.sizeBytes,
-                            result: stillThere ? "ok" : "saltata: non esiste più",
-                            command: item.action.commandLine, dryRun: true)
+    /// Esegue le azioni, una voce alla volta. Ogni voce viene ricontrollata subito prima (§5.3);
+    /// in prova si fanno gli stessi controlli ma niente tocca il disco. Ogni esito va subito nel registro.
+    func run(_ items: [CleanupItem], in category: CategoryResult, settings: ScanSettings, log: ActionLog) async {
+        guard !isWorking, !items.isEmpty else { return }
+        isWorking = true
+        let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: dryRun) { bundleID in
+            !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
         }
-        try? log.append(entries)
+        var entries: [LogEntry] = []
+        for (i, item) in items.enumerated() {
+            workProgress = "\(dryRun ? "Simulo" : "Pulisco") \(i + 1) di \(items.count): \(item.title)"
+            let entry = await Task.detached { runner.execute(item) }.value
+            entries.append(entry)
+            try? log.append([entry])
+        }
         outcomes[category.id, default: StepOutcome()].entries += entries
         doneKeys.formUnion(items.map(\.key))
         selected.subtract(items.map(\.key))
+        workProgress = nil
+        isWorking = false
     }
+
+    /// Vero se almeno un'azione reale è andata a buon fine: alla fine serve una nuova analisi.
+    var changedDisk: Bool { okEntries.contains { !$0.dryRun } }
 
     func skip(_ categoryID: String) {
         outcomes[categoryID, default: StepOutcome()].skipped = true
@@ -130,8 +150,8 @@ final class GuidedSession {
         let failed = o.entries.count - ok
         let manualCount = manual[categoryID]?.count ?? 0
         var parts: [String] = []
-        if ok > 0 { parts.append("\(ok) \(ok == 1 ? "voce" : "voci") (prova)") }
-        if failed > 0 { parts.append("\(failed) saltat\(failed == 1 ? "a" : "e"): non esistevano più") }
+        if ok > 0 { parts.append("\(ok) \(ok == 1 ? "voce" : "voci")\(dryRun ? " (prova)" : "")") }
+        if failed > 0 { parts.append("\(failed) saltat\(failed == 1 ? "a" : "e") o con errore, motivo nel Registro") }
         if manualCount > 0 { parts.append("\(manualCount) tolt\(manualCount == 1 ? "a" : "e") da te, verificat\(manualCount == 1 ? "a" : "e")") }
         if parts.isEmpty { return o.skipped ? "Saltato" : "Niente da fare" }
         return parts.joined(separator: " · ")

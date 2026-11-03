@@ -18,7 +18,8 @@ struct GuidedView: View {
                     if let category = report.category(id) {
                         CategoryStep(session: session, category: category)
                             .id(id)
-                            .loading(model.isLoading(.category(id)), label: "Verifico di nuovo…")
+                            .loading(model.isLoading(.category(id)) || session.isWorking,
+                                     label: session.workProgress ?? "Verifico di nuovo…")
                     }
                 case .summary:
                     SummaryStep(session: session, report: report, selection: $selection)
@@ -92,22 +93,6 @@ enum GuidedTexts {
         case "dormantProjects": "Progetti"
         case "leftovers": "Residui"
         default: fallback
-        }
-    }
-
-    static func description(_ id: String, settings: ScanSettings) -> String {
-        switch id {
-        case "dormantProjects":
-            "Cartelle che si ricreano con un install o una build, nei progetti fermi da oltre \(settings.dormantDays) giorni. Sono già selezionate solo quelle ferme da oltre \(settings.preselectDays) giorni e con un lockfile."
-        case "packageManagers":
-            "Le cache di npm, pnpm, CocoaPods e Homebrew si puliscono solo con i loro comandi ufficiali, che sanno cosa tenere."
-        case "appCaches":
-            "Ogni app ha la sua regola. Si pulisce solo ad app chiusa, e le parti protette non vengono mai toccate."
-        case "leftovers":
-            "File di app che sembrano non esistere più. Niente è selezionato: controlla voce per voce."
-        case "forgottenFiles":
-            "File tuoi, solo da valutare. Si spostano nel Cestino uno alla volta, mai in blocco."
-        default: ""
         }
     }
 
@@ -191,7 +176,7 @@ private struct SafetyStep: View {
                         }
                     }
 
-                    DryRunBanner()
+                    ModeBanner(dryRun: session.dryRun)
                 }
                 .padding(28)
                 .frame(maxWidth: 820, alignment: .leading)
@@ -262,15 +247,19 @@ extension CheckRow where Trailing == EmptyView {
     }
 }
 
-struct DryRunBanner: View {
+struct ModeBanner: View {
+    let dryRun: Bool
+
     var body: some View {
         Label {
-            Text("**Modalità prova attiva:** in ogni step vedi cosa verrebbe fatto, ma nessun file viene toccato. Tutto finisce nel Registro.")
-        } icon: { Image(systemName: "info.circle") }
+            Text(dryRun
+                 ? "**Modalità prova attiva:** in ogni step vedi cosa verrebbe fatto, ma nessun file viene toccato. Tutto finisce nel Registro."
+                 : "**Modalità reale:** le voci che si ricreano vanno davvero nel Cestino o si puliscono con i comandi ufficiali. Residui e file tuoi restano solo da valutare.")
+        } icon: { Image(systemName: dryRun ? "info.circle" : "exclamationmark.triangle") }
             .font(.callout)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.blue.opacity(0.08), in: .rect(cornerRadius: 10))
+            .background((dryRun ? Color.blue : Color.orange).opacity(0.1), in: .rect(cornerRadius: 10))
     }
 }
 
@@ -323,7 +312,7 @@ private struct CategoryStep: View {
                             }
                             .help("Rianalizza la categoria e riconosce le voci che hai tolto da te")
                         }
-                        Text(GuidedTexts.description(category.id, settings: model.settings)).foregroundStyle(.secondary)
+                        CategoryInfoLine(categoryID: category.id)
                         if needsBackup {
                             Label("Alcune voci non si ricreano: servono un backup di Time Machine più recente di \(model.settings.requiredBackupDays) giorni. Fino ad allora sono bloccate.",
                                   systemImage: "externaldrive.badge.exclamationmark")
@@ -354,10 +343,13 @@ private struct CategoryStep: View {
                 if selectable.isEmpty {
                     Button("Avanti") { session.next() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 } else {
-                    Button("\(GuidedTexts.primaryVerb(category.id)) · \(ByteFormat.string(chosenBytes))\(model.settings.dryRun ? " (prova)" : "")") {
-                        session.runDry(chosen, in: category, log: model.log)
-                        model.logChanged()
-                        session.next()
+                    Button("\(GuidedTexts.primaryVerb(category.id)) · \(ByteFormat.string(chosenBytes))\(session.dryRun ? " (prova)" : "")") {
+                        let items = chosen
+                        Task {
+                            await session.run(items, in: category, settings: model.settings, log: model.log)
+                            model.logChanged()
+                            session.next()
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
@@ -388,8 +380,9 @@ private struct GuidedRow: View {
                 Text(item.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                 if let status = statusText(availability) {
                     Text(status).font(.caption).foregroundStyle(statusColor(availability))
-                } else if let note = item.note {
-                    Text(note).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    let parts = (isProtected ? [] : [actionLabel(item)]) + [item.note].compactMap { $0 }
+                    if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
                 }
             }
             Spacer()
@@ -399,10 +392,12 @@ private struct GuidedRow: View {
             }
             Text(ByteFormat.string(item.sizeBytes)).font(.body.monospacedDigit()).frame(minWidth: 70, alignment: .trailing)
             if availability == .oneAtATime {
-                Button("Sposta nel Cestino\(model.settings.dryRun ? " (prova)" : "")") {
+                Button("Sposta nel Cestino\(session.dryRun ? " (prova)" : "")") {
                     if let category = model.report?.category(item.categoryID) {
-                        session.runDry([item], in: category, log: model.log)
-                        model.logChanged()
+                        Task {
+                            await session.run([item], in: category, settings: model.settings, log: model.log)
+                            model.logChanged()
+                        }
                     }
                 }
                 .controlSize(.small)
@@ -437,16 +432,18 @@ private struct GuidedRow: View {
         case .needsBackup: Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
         case .needsClosedApp: Image(systemName: "app.badge").foregroundStyle(.orange)
         case .oneAtATime: Image(systemName: "person.crop.circle").foregroundStyle(.blue)
+        case .notYet: Image(systemName: "hourglass").foregroundStyle(.secondary)
         }
     }
 
     private func statusText(_ a: Availability) -> String? {
         switch a {
-        case .done: model.settings.dryRun ? "Fatto (prova)" : "Fatto"
+        case .done: session.dryRun ? "Fatto (prova)" : "Fatto"
         case .removedByUser: "Tolta da te, verificata"
         case .needsBackup: "Bloccata: serve un backup recente"
         case .needsClosedApp(let name): "\(name) è aperta: verrà saltata"
         case .reportOnly where isProtected: "Protetta, non viene toccata"
+        case .notYet: "Per ora Lustro agisce solo su ciò che si ricrea: questa toglila tu dal Finder"
         default: nil
         }
     }
@@ -475,9 +472,9 @@ private struct SummaryStep: View {
                     HStack(spacing: 18) {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 48)).foregroundStyle(.green)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(model.settings.dryRun ? "Pulizia in prova completata" : "Pulizia completata")
+                            Text(session.dryRun ? "Pulizia in prova completata" : "Pulizia completata")
                                 .foregroundStyle(.secondary)
-                            Text(model.settings.dryRun
+                            Text(session.dryRun
                                  ? "Si libererebbero circa \(ByteFormat.string(session.totalBytes))"
                                  : "\(ByteFormat.string(session.totalBytes)) liberati")
                                 .font(.largeTitle.bold().monospacedDigit())
@@ -526,18 +523,24 @@ private struct SummaryStep: View {
                         .padding(12)
                         .background(.blue.opacity(0.08), in: .rect(cornerRadius: 10))
 
-                    if model.settings.dryRun { DryRunBanner() }
+                    ModeBanner(dryRun: session.dryRun)
                 }
                 .padding(32)
                 .frame(maxWidth: 900, alignment: .leading)
                 .frame(maxWidth: .infinity)
             }
             Footer {
+                Button("Apri il Cestino") {
+                    NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash"))
+                }
                 Button("Vedi il registro") { selection = .log }
                 Spacer()
                 Button("Fine") {
+                    let rescan = session.changedDisk
                     model.guided = nil
                     selection = .overview
+                    // Dopo azioni reali i numeri sono cambiati: si rifà l'analisi.
+                    if rescan { Task { await model.scan() } }
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }

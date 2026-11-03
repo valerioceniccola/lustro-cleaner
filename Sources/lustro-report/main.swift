@@ -5,6 +5,7 @@
 // Uso:  swift run lustro-report [giorni] [cartella-progetti]
 //       swift run lustro-report --only <id-categoria>     (es. unusedApps: solo quella categoria, voce per voce)
 
+import AppKit
 import Foundation
 import LustroCore
 
@@ -24,6 +25,23 @@ if let i = CommandLine.arguments.firstIndex(of: "--only"), i + 1 < CommandLine.a
             print(String(format: "  %10@  %8@  %@%@", ByteFormat.string(item.sizeBytes) as NSString, age as NSString,
                          item.title as NSString, (item.note.map { "  (\($0))" } ?? "") as NSString))
         }
+    }
+    exit(0)
+}
+
+// Prova della pulizia su una categoria: stessi controlli dell'app, nessuna azione sul disco.
+if let i = CommandLine.arguments.firstIndex(of: "--prova"), i + 1 < CommandLine.arguments.count {
+    let id = CommandLine.arguments[i + 1]
+    let settings = ScanSettings.load()
+    guard let result = await Scanner.scan(categoryID: id, settings: settings) else { print("Categoria sconosciuta: \(id)"); exit(1) }
+    let runner = ActionRunner.forCategory(id, settings: settings, dryRun: true) { bundleID in
+        !NSWorkspace.shared.runningApplications.filter { $0.bundleIdentifier == bundleID }.isEmpty
+    }
+    let items = result.items.filter { !$0.excludedFromTotal }
+    print("== Prova: \(result.title), \(items.count) voci ==")
+    for item in items {
+        let e = runner.execute(item)
+        print(String(format: "  %10@  %@  %@", ByteFormat.string(e.bytes) as NSString, e.result as NSString, Paths.short(e.item) as NSString))
     }
     exit(0)
 }

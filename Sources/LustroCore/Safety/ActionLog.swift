@@ -11,10 +11,12 @@ public struct LogEntry: Codable, Sendable, Identifiable, Equatable {
     public let result: String
     public var trashURL: String?
     public var command: String?
+    /// Output del comando ufficiale (stdout e stderr, accorciati).
+    public var output: String?
     public let dryRun: Bool
 
     public init(date: Date = Date(), category: String, item: String, action: String, bytes: Int64,
-                result: String, trashURL: String? = nil, command: String? = nil, dryRun: Bool) {
+                result: String, trashURL: String? = nil, command: String? = nil, output: String? = nil, dryRun: Bool) {
         self.date = date
         self.category = category
         self.item = item
@@ -23,6 +25,7 @@ public struct LogEntry: Codable, Sendable, Identifiable, Equatable {
         self.result = result
         self.trashURL = trashURL
         self.command = command
+        self.output = output
         self.dryRun = dryRun
     }
 

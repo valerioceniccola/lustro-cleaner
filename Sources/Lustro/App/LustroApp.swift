@@ -72,7 +72,7 @@ final class AppModel {
 
     func startGuided() {
         guard let report else { return }
-        guided = GuidedSession(report: report)
+        guided = GuidedSession(report: report, dryRun: settings.dryRun)
     }
     /// Senza questo permesso alcune voci risultano "non leggibile". Si ricontrolla quando l'app torna in primo piano.
     var hasFullDiskAccess = Permissions.hasFullDiskAccess

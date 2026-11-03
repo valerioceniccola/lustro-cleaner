@@ -21,6 +21,7 @@ struct CategoryDetailView: View {
                         Spacer()
                         StatusBadge(category: category)
                     }
+                    CategoryInfoLine(categoryID: category.id)
                     ForEach(category.notes, id: \.self) { note in
                         Label(note, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                     }
@@ -122,6 +123,7 @@ struct ItemRow: View {
 
     private var subtitle: String? {
         var parts: [String] = []
+        if !isProtected { parts.append(actionLabel(item)) }
         if let age = item.ageDays(now: Date()) { parts.append("fermo da \(age) giorni") }
         if let note = item.note { parts.append(note) }
         if item.requiresAdmin { parts.append("richiede l'amministratore") }

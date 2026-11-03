@@ -26,12 +26,14 @@ struct OverviewView: View {
                     .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
                 }
 
-                Label("Modalità prova attiva. Lustro ti mostra cosa farebbe, senza spostare né cancellare nulla.",
-                      systemImage: "eye")
+                Label(model.settings.dryRun
+                      ? "Modalità prova attiva. Lustro ti mostra cosa farebbe, senza spostare né cancellare nulla."
+                      : "Modalità reale. Nella pulizia guidata le voci che si ricreano vanno davvero nel Cestino o si puliscono con i comandi ufficiali.",
+                      systemImage: model.settings.dryRun ? "eye" : "exclamationmark.triangle")
                     .font(.callout)
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.blue.opacity(0.08), in: .rect(cornerRadius: 10))
+                    .background((model.settings.dryRun ? Color.blue : Color.orange).opacity(0.1), in: .rect(cornerRadius: 10))
 
                 if let report = model.report {
                     // Il totale si ricalcola solo a fine analisi completa: fino ad allora è attenuato.

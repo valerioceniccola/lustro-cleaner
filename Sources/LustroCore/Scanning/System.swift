@@ -30,10 +30,12 @@ public enum Shell {
     }
 
     @discardableResult
-    public static func run(_ executable: URL, _ args: [String], environment: [String: String] = [:], timeout: TimeInterval = 300) -> Output? {
+    public static func run(_ executable: URL, _ args: [String], environment: [String: String] = [:],
+                           currentDirectory: URL? = nil, timeout: TimeInterval = 300) -> Output? {
         let p = Process()
         p.executableURL = executable
         p.arguments = args
+        if let currentDirectory { p.currentDirectoryURL = currentDirectory }
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = searchPaths.joined(separator: ":")
         env.merge(environment) { $1 }

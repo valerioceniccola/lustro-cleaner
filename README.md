@@ -2,12 +2,13 @@
 
 App macOS personale per pulire il Mac con criterio. Specifiche: [docs/SPEC.md](docs/SPEC.md).
 
-Stato: **M1 – solo analisi**. Nessuna azione su file.
+Stato: **M3** – analisi, pulizia guidata, azioni reali solo per ciò che si ricrea. La modalità prova è attiva di default.
 
 ```
 tools/build-app.sh --install   # crea Lustro.app firmata (Developer ID) e la installa in /Applications
 swift run Lustro            # l'app avviata da Terminale, per lo sviluppo
 swift run lustro-report     # la stessa analisi in Terminale, nel formato di tools/mac-report.sh
+swift run lustro-report --prova dormantProjects   # i controlli prima di agire, senza toccare nulla
 swift test
 ```
 

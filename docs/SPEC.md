@@ -271,6 +271,8 @@ Stile: macOS nativo (componenti SwiftUI standard, colori di sistema, SF Symbols)
 1. **M1 – Solo analisi.** Modelli, `SizeCalculator`, scanner di tutte le categorie in sola lettura, Panoramica e dettagli. Criterio di completamento: gli stessi numeri di `mac-report.sh` sul Mac reale.
 2. **M2 – Pulizia guidata in modalità prova.** Tutti gli step e il riepilogo, senza nessuna azione reale. Il registro scrive le azioni con `"dryRun": true`.
 3. **M3 – Azioni reali per `regenerable`.** `SafetyGuard`, `Revalidator`, Cestino, comandi ufficiali, controllo delle app aperte e del backup.
+   - Fatto: le azioni passano da `FileOperations` (finta nei test); `Revalidator` confronta inode sempre e data di modifica solo per ciò che si sposta intero (le cartelle di cache cambiano data quando l'app scrive); tolleranza sul peso ±10% ma almeno 1 MB; per i comandi ufficiali il peso liberato si misura prima e dopo. La modalità della pulizia guidata si fissa all'avvio. In modalità reale le voci non `regenerable` restano solo in prova fino a M4.
+   - Ogni categoria spiega cosa fa Lustro in una riga, con i dettagli dietro il pulsante ⓘ, e ogni voce mostra l'azione che riceverà.
 4. **M4 – Residui e `probablyUnused`.** `BundleIndex`, LaunchAgents/LaunchDaemons con amministratore, lista "Tieni".
 5. **M5 – Barra dei menu, scheduler, notifiche, avvio al login.**
 
