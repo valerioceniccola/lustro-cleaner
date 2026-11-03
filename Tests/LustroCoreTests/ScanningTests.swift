@@ -510,4 +510,22 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         let spm = PackageManagersCategory.tools.first { $0.name == "Swift PM" }
         #expect(spm?.requiresClosedApp == "com.apple.dt.Xcode")
     }
+
+    @Test func everyToolUsesOfficialCommandOrCachesFolder() {
+        for tool in PackageManagersCategory.tools {
+            for path in tool.paths {
+                #expect(PackageManagersCategory.isAllowed(action: tool.action, url: path), "\(tool.name): \(path.path)")
+            }
+        }
+    }
+
+    @Test func ruleRejectsAnythingElse() {
+        let caches = Paths.inHome("Library/Caches")
+        #expect(PackageManagersCategory.isAllowed(action: .emptyFolderContents, url: caches.appendingPathComponent("org.swift.swiftpm")))
+        #expect(!PackageManagersCategory.isAllowed(action: .emptyFolderContents, url: Paths.inHome("Library/org.swift.swiftpm")))
+        #expect(!PackageManagersCategory.isAllowed(action: .moveToTrash, url: caches))                       // la cartella intera no
+        #expect(!PackageManagersCategory.isAllowed(action: .moveToTrash, url: Paths.inHome("Library/CachesX/x")))
+        #expect(!PackageManagersCategory.isAllowed(action: .moveToTrash, url: caches.appendingPathComponent("../Preferences")))
+        #expect(PackageManagersCategory.isAllowed(action: .officialCommand(["npm", "cache", "clean", "--force"]), url: Paths.inHome(".npm")))
+    }
 }

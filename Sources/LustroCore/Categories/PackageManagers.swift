@@ -48,11 +48,22 @@ public struct PackageManagersCategory: CleanupCategory {
 
     public var allowedRoots: [URL] { Self.tools.flatMap(\.paths) }
 
+    public static var cachesFolder: URL { Paths.inHome("Library/Caches") }
+
+    /// Regola fissa della categoria: si tocca qualcosa solo se lo fa il comando ufficiale dello strumento,
+    /// che sa cosa togliere, oppure se sta dentro ~/Library/Caches, la cartella che macOS riserva a ciò che si ricrea.
+    /// Tutto il resto (configurazioni, impronte di sicurezza…) resta fuori.
+    public static func isAllowed(action: CleanupAction, url: URL) -> Bool {
+        if case .officialCommand = action { return true }
+        return PathPolicy.isInside(PathPolicy.normalize(url), PathPolicy.normalize(cachesFolder) + "/")
+            && PathPolicy.normalize(url) != PathPolicy.normalize(cachesFolder)
+    }
+
     public func scan(settings: ScanSettings) async throws -> CategoryResult {
         var items: [CleanupItem] = []
         var notes: [String] = []
         for tool in Self.tools {
-            let existing = tool.paths.filter { exists($0.path) }
+            let existing = tool.paths.filter { exists($0.path) && Self.isAllowed(action: tool.action, url: $0) }
             // Se il tool non è installato la riga non compare (le cache di SPM non hanno un comando).
             if let exe = tool.executable, Shell.which(exe) == nil {
                 if !existing.isEmpty { notes.append("\(tool.name): cache presente ma comando `\(exe)` non trovato.") }

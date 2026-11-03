@@ -150,6 +150,7 @@ L'ordine conta: i Progetti vengono prima dei Package manager perché `pnpm store
 | Swift PM | `~/Library/Caches/org.swift.swiftpm` (solo con Xcode chiuso) | `moveToTrash` del contenuto. `~/Library/org.swift.swiftpm` non si tocca: è configurazione e impronte di sicurezza |
 | Homebrew | `brew --cache` | `brew cleanup --prune=all` (con `HOMEBREW_NO_AUTO_UPDATE=1`) |
 
+- **Regola fissa**: si tocca qualcosa solo se l'azione è il comando ufficiale dello strumento **oppure** la cartella sta dentro `~/Library/Caches` (mai la cartella `Caches` stessa). Tutto il resto viene escluso nell'analisi e rifiutato di nuovo dal `Revalidator` subito prima di agire.
 - Se il tool non è installato, la riga non compare.
 - I tool si cercano anche in `/opt/homebrew/bin` e in `~/.nvm`/`~/.volta`, perché un'app avviata dal Finder non eredita il `PATH` della shell.
 - Questa è l'unica categoria che si può impostare come **pulizia automatica** (opzione nelle impostazioni, spenta di default).

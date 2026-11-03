@@ -39,6 +39,7 @@ enum CategoryInfo {
             ] + common
         case "packageManagers":
             return [
+                ("Regola fissa", "Qui Lustro tocca qualcosa solo in due casi: lancia il comando ufficiale dello strumento, che sa cosa togliere, oppure svuota una cartella dentro ~/Library/Caches, che macOS riserva a ciò che si ricrea. Configurazioni, impronte di sicurezza e tutto il resto non vengono mai toccati, e la regola si ricontrolla subito prima di agire."),
                 ("npm", "npm cache clean --force: svuota ~/.npm, i pacchetti scaricati. Si riscaricano al prossimo install."),
                 ("pnpm", "pnpm store prune: toglie dallo store solo i pacchetti che nessun progetto usa più."),
                 ("Yarn", "yarn cache clean: svuota la cache dei pacchetti di Yarn."),

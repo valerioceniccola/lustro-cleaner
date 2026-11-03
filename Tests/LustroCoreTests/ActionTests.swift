@@ -235,6 +235,14 @@ struct ActionFixture {
         #expect(f.ops.trashed.isEmpty)
     }
 
+    @Test func packageManagerItemOutsideCachesIsRefused() throws {
+        let f = try ActionFixture()
+        let config = try f.sandbox.dir("org.swift.swiftpm/configuration")
+        let e = f.runner().execute(f.item(config.deletingLastPathComponent(), category: "packageManagers", action: .emptyFolderContents))
+        #expect(e.result == "saltata: né comando ufficiale né dentro ~/Library/Caches")
+        #expect(f.ops.trashed.isEmpty)
+    }
+
     @Test func sizeTolerance() {
         #expect(Revalidator.sizeMatches(100 * 1024 * 1024, 109 * 1024 * 1024))
         #expect(!Revalidator.sizeMatches(100 * 1024 * 1024, 120 * 1024 * 1024))

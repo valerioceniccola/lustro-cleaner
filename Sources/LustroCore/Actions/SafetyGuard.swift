@@ -73,6 +73,11 @@ public struct Revalidator: Sendable {
             }
         }
 
+        // 3c. Package manager: solo comandi ufficiali o cartelle dentro ~/Library/Caches.
+        if item.categoryID == "packageManagers" && !PackageManagersCategory.isAllowed(action: item.action, url: url) {
+            return ("né comando ufficiale né dentro ~/Library/Caches", 0)
+        }
+
         // 4. L'app collegata è ancora chiusa.
         if let bundleID = item.requiresClosedApp, isAppRunning(bundleID) { return ("l'app è aperta", 0) }
 
