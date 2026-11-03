@@ -36,6 +36,14 @@ struct LustroApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Diagnostica: `open -a Lustro --args --fda-probe` scrive cosa riesce a leggere e chiude.
+        if CommandLine.arguments.contains("--fda-probe") {
+            let lines = Permissions.probe().map { "\($0.result)\t\($0.path)" } + ["hasFullDiskAccess=\(Permissions.hasFullDiskAccess)"]
+            let out = Scanner.storeURL.deletingLastPathComponent().appendingPathComponent("fda-probe.txt")
+            try? FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8)
+            exit(0)
+        }
         // Avviata con `swift run` non è un bundle: serve per avere finestra e Dock.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()

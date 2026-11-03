@@ -398,3 +398,11 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(item.key == dir.path)
     }
 }
+
+@Suite struct PermissionsTests {
+    @Test func probeReportsEveryCandidate() {
+        let results = Permissions.probe()
+        #expect(results.count >= 5)
+        #expect(results.allSatisfy { ["leggibile", "non esiste"].contains($0.result) || $0.result.hasPrefix("errore") })
+    }
+}
