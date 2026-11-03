@@ -21,16 +21,25 @@ struct ContentView: View {
                         HStack {
                             Label(c.title, systemImage: CategoryStyle.icon(c.id))
                             Spacer()
-                            Text(ByteFormat.string(c.displayBytes))
-                                .font(.callout.monospacedDigit())
-                                .foregroundStyle(.secondary)
+                            if model.isLoading(.category(c.id)) {
+                                ProgressView().controlSize(.mini)
+                            } else {
+                                Text(ByteFormat.string(c.displayBytes))
+                                    .font(.callout.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         .tag(SidebarItem.category(c.id))
                     }
                 }
 
                 Section("Altro") {
-                    Label("Time Machine", systemImage: "clock.arrow.circlepath").tag(SidebarItem.timeMachine)
+                    HStack {
+                        Label("Time Machine", systemImage: "clock.arrow.circlepath")
+                        Spacer()
+                        if model.isLoading(.timeMachine) { ProgressView().controlSize(.mini) }
+                    }
+                    .tag(SidebarItem.timeMachine)
                 }
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 250)
@@ -38,9 +47,11 @@ struct ContentView: View {
             Group {
                 switch selection {
                 case .category(let id):
-                    if let c = model.report?.category(id) { CategoryDetailView(category: c) }
+                    if let c = model.report?.category(id) {
+                        CategoryDetailView(category: c).loading(model.isLoading(.category(id)))
+                    }
                 case .timeMachine:
-                    TimeMachineView()
+                    TimeMachineView().loading(model.isLoading(.timeMachine), label: "Leggo Time Machine…")
                 default:
                     OverviewView(selection: $selection)
                 }

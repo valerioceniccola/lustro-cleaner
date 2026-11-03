@@ -38,10 +38,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 @MainActor @Observable
 final class AppModel {
     var report: ScanReport?
-    var isScanning = false
     var progress: String?
-    private var scannedCount = 0
     var settings = ScanSettings()
+    /// Le sezioni in analisi in questo momento: la loro vista mostra il caricamento.
+    private(set) var loading: Set<SidebarItem> = []
+
+    var isScanning: Bool { !loading.isEmpty }
+    var isScanningAll: Bool { loading.contains(.overview) }
+
+    func isLoading(_ section: SidebarItem) -> Bool {
+        loading.contains(section) || (section == .overview && isScanning)
+    }
 
     func loadOrScan() async {
         if report == nil, let last = Scanner.loadLast() {
@@ -52,44 +59,74 @@ final class AppModel {
 
     func scan() async {
         guard !isScanning else { return }
-        isScanning = true
         let settings = settings
-        let total = Scanner.categories(settings: settings).count
-        scannedCount = 0
-        progress = "Analisi in corso… 0 di \(total)"
-        let result = await Scanner.scanAll(settings: settings) { _ in
-            Task { @MainActor [weak self] in
-                guard let self, self.isScanning else { return }
-                self.scannedCount += 1
-                self.progress = "Analisi in corso… \(self.scannedCount) di \(total)"
-            }
+        let ids = Scanner.categories(settings: settings).map(\.id)
+        loading = Set(ids.map(SidebarItem.category) + [.overview, .timeMachine])
+        progress = "Analisi in corso… 0 di \(ids.count)"
+        let result = await Scanner.scanAll(settings: settings) { finished in
+            Task { @MainActor [weak self] in self?.finished(finished, total: ids.count) }
         }
         report = result
         try? Scanner.save(result)
-        isScanning = false
+        loading = []
         progress = nil
+    }
+
+    /// Una categoria è pronta: si mostra subito il nuovo risultato e si toglie il suo caricamento.
+    private func finished(_ result: CategoryResult, total: Int) {
+        guard loading.remove(.category(result.id)) != nil else { return }
+        report?.replace(result)
+        let done = total - loading.filter { if case .category = $0 { true } else { false } }.count
+        progress = "Analisi in corso… \(done) di \(total)"
     }
 
     /// Rianalizza solo una sezione: una categoria o Time Machine. Senza un'analisi completa alle spalle, fa tutto.
     func scan(section: SidebarItem) async {
         guard !isScanning else { return }
-        guard var updated = report else { return await scan() }
-        isScanning = true
+        guard report != nil, section != .overview else { return await scan() }
+        loading = [section]
         switch section {
         case .category(let id):
-            progress = "Analizzo \(updated.category(id)?.title ?? "la categoria")…"
-            if let result = await Scanner.scan(categoryID: id, settings: settings) { updated.replace(result) }
+            progress = "Analizzo \(report?.category(id)?.title ?? "la categoria")…"
+            if let result = await Scanner.scan(categoryID: id, settings: settings) { report?.replace(result) }
         case .timeMachine:
             progress = "Leggo Time Machine…"
-            updated.timeMachine = await Task.detached { TimeMachineStatus.read() }.value
+            report?.timeMachine = await Task.detached { TimeMachineStatus.read() }.value
         case .overview:
-            isScanning = false
-            return await scan()
+            break
         }
-        updated.disk = DiskInfo.root()
-        report = updated
-        try? Scanner.save(updated)
-        isScanning = false
+        report?.disk = DiskInfo.root()
+        if let report { try? Scanner.save(report) }
+        loading = []
         progress = nil
+    }
+}
+
+/// Mostra il contenuto attenuato con un indicatore sopra, mentre viene ricaricato.
+struct LoadingOverlay: ViewModifier {
+    let isLoading: Bool
+    var label: String? = "Analisi in corso…"
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isLoading ? 0.35 : 1)
+            .allowsHitTesting(!isLoading)
+            .overlay {
+                if isLoading {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                        if let label { Text(label).font(.callout).foregroundStyle(.secondary) }
+                    }
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: isLoading)
+    }
+}
+
+extension View {
+    func loading(_ isLoading: Bool, label: String? = "Analisi in corso…") -> some View {
+        modifier(LoadingOverlay(isLoading: isLoading, label: label))
     }
 }

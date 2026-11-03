@@ -18,14 +18,17 @@ struct OverviewView: View {
                     .background(.blue.opacity(0.08), in: .rect(cornerRadius: 10))
 
                 if let report = model.report {
-                    summary(report)
+                    // Il totale si ricalcola solo a fine analisi completa: fino ad allora è attenuato.
+                    summary(report).loading(model.isScanningAll, label: model.progress)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 14)], spacing: 14) {
                         ForEach(report.categories) { c in
-                            Button { selection = .category(c.id) } label: { CategoryCard(category: c) }
-                                .buttonStyle(.plain)
+                            Button { selection = .category(c.id) } label: {
+                                CategoryCard(category: c).loading(model.isLoading(.category(c.id)), label: nil)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                    TimeMachineSummary(status: report.timeMachine)
+                    TimeMachineSummary(status: report.timeMachine).loading(model.isLoading(.timeMachine), label: nil)
                 } else if model.isScanning {
                     ProgressView("Prima analisi in corso…").frame(maxWidth: .infinity).padding(40)
                 }

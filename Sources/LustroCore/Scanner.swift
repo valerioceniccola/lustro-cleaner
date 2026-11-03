@@ -40,9 +40,10 @@ public enum Scanner {
         ]
     }
 
-    /// Analizza tutte le categorie in parallelo. `progress` riceve il titolo di ogni categoria completata.
+    /// Analizza tutte le categorie in parallelo. `progress` riceve ogni categoria appena completata,
+    /// così l'interfaccia può aggiornarla senza aspettare le altre.
     public static func scanAll(settings: ScanSettings = ScanSettings(),
-                               progress: (@Sendable (String) -> Void)? = nil) async -> ScanReport {
+                               progress: (@Sendable (CategoryResult) -> Void)? = nil) async -> ScanReport {
         let cats = categories(settings: settings)
         async let tm = Task.detached { TimeMachineStatus.read() }.value
         let results = await withTaskGroup(of: (Int, CategoryResult).self) { group in
@@ -55,7 +56,7 @@ public enum Scanner {
                         result = CategoryResult(id: cat.id, title: cat.title, summary: "Errore nell'analisi",
                                                 groups: [], notes: [error.localizedDescription], threshold: nil)
                     }
-                    progress?(cat.title)
+                    progress?(result)
                     return (i, result)
                 }
             }
