@@ -56,15 +56,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8)
             exit(0)
         }
-        // Avviata con `swift run` non è un bundle: serve per avere finestra e Dock.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate()
+        // Aperta da macOS al login: niente finestra e niente Dock, solo l'icona nella barra dei menu
+        // (per il controllo del lunedì e le notifiche). Aperta da te: finestra normale.
+        let atLogin = Self.launchedAsLoginItem && ScanSettings.load().showMenuBar
+        NSApp.setActivationPolicy(atLogin ? .accessory : .regular)
+        if atLogin {
+            DispatchQueue.main.async { Self.mainWindows.forEach { $0.close() } }
+        } else {
+            NSApp.activate()
+        }
         Notifier.shared.setUp()
         // Finestra chiusa ma Lustro resta nella barra dei menu: via l'icona dal Dock. Si fa qui, sulla chiusura vera
         // della finestra, e non nelle viste SwiftUI, dove cambiare la politica fa ridisegnare tutto in un ciclo.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
-            guard let window = note.object as? NSWindow, window.identifier?.rawValue.contains("main") == true else { return }
+            let isMain = (note.object as? NSWindow).map { ObjectIdentifier($0) }
             MainActor.assumeIsolated {
+                guard let isMain, let window = NSApp.windows.first(where: { ObjectIdentifier($0) == isMain }),
+                      window.identifier?.rawValue.contains("main") == true else { return }
                 if AppModel.shared.settings.showMenuBar { NSApp.setActivationPolicy(.accessory) }
             }
         }
@@ -76,6 +84,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 await model.autoCheckIfDue()
             }
         }
+    }
+
+    /// macOS segnala con un Apple Event se l'app è stata aperta come elemento di login.
+    static var launchedAsLoginItem: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+
+    @MainActor static var mainWindows: [NSWindow] {
+        NSApp.windows.filter { $0.identifier?.rawValue.contains("main") == true }
+    }
+
+    /// Doppio clic sull'app già aperta (dal Finder o da Spotlight) senza finestre: la riapre.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { MainActor.assumeIsolated { AppModel.shared.open(URL(string: "lustro://overview")!) } }
+        return true
     }
 
     /// Con l'icona nella barra dei menu Lustro resta aperta anche senza finestre, per il controllo settimanale.
@@ -175,9 +199,20 @@ final class AppModel {
         await Notifier.shared.post(notices)
     }
 
-    func startGuided() {
+    func startGuided(only categoryID: String? = nil) {
         guard let report else { return }
-        guided = GuidedSession(report: report, dryRun: settings.dryRun)
+        guided = GuidedSession(report: report, dryRun: settings.dryRun, only: categoryID)
+    }
+
+    /// Chiude la pulizia e torna da dove era partita: la categoria, o la Panoramica.
+    func endGuided(rescan: Bool) {
+        let single = guided?.singleCategory
+        guided = nil
+        pendingSelection = single.map(SidebarItem.category) ?? .overview
+        guard rescan else { return }
+        Task {
+            if let single { await scan(section: .category(single)) } else { await scan() }
+        }
     }
     /// Senza questo permesso alcune voci risultano "non leggibile". Si ricontrolla quando l'app torna in primo piano.
     var hasFullDiskAccess = Permissions.hasFullDiskAccess

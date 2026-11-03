@@ -50,9 +50,18 @@ final class GuidedSession {
     private(set) var isWorking = false
     private(set) var workProgress: String?
 
-    init(report: ScanReport, dryRun: Bool) {
+    /// Pulizia di una sola categoria, aperta dal suo dettaglio: stessi controlli, senza gli altri step.
+    let singleCategory: String?
+
+    init(report: ScanReport, dryRun: Bool, only categoryID: String? = nil) {
         self.dryRun = dryRun
-        steps = [.safety] + Self.categoryOrder.filter { report.category($0) != nil }.map(GuidedStep.category) + [.summary]
+        self.singleCategory = categoryID
+        if let categoryID {
+            // Lo step Sicurezza serve dove ci sono app da chiudere.
+            steps = (categoryID == "appCaches" ? [.safety] : []) + [.category(categoryID), .summary]
+        } else {
+            steps = [.safety] + Self.categoryOrder.filter { report.category($0) != nil }.map(GuidedStep.category) + [.summary]
+        }
         selected = Set(report.categories.flatMap(\.items).filter(\.preselected).map(\.key))
         refreshRunningApps()
     }

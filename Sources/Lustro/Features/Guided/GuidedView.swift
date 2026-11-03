@@ -25,7 +25,7 @@ struct GuidedView: View {
                     SummaryStep(session: session, report: report, selection: $selection)
                 }
             }
-            .navigationTitle("Pulizia guidata")
+            .navigationTitle(session.singleCategory.flatMap { report.category($0)?.title }.map { "Pulizia: \($0)" } ?? "Pulizia guidata")
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
                 session.refreshRunningApps()
             }
@@ -183,9 +183,11 @@ private struct SafetyStep: View {
                 .frame(maxWidth: .infinity)
             }
             Footer {
-                Button("Annulla") { model.guided = nil; selection = .overview }
+                Button("Annulla") { model.endGuided(rescan: false) }
                 Spacer()
-                Text("Stimati circa \(ByteFormat.string(report.recoverableBytes)) in \(session.categorySteps.count) step")
+                Text(session.singleCategory == nil
+                     ? "Stimati circa \(ByteFormat.string(report.recoverableBytes)) in \(session.categorySteps.count) step"
+                     : "Poi scegli le voci da pulire")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Inizia") { session.next() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
@@ -338,7 +340,11 @@ private struct CategoryStep: View {
             .onAppear { session.verifyManual(category, log: model.log) }
 
             Footer {
-                Button("Indietro") { session.back() }
+                if session.index == 0 {
+                    Button("Annulla") { model.endGuided(rescan: false) }
+                } else {
+                    Button("Indietro") { session.back() }
+                }
                 Spacer()
                 Button("Salta questo step") { session.skip(category.id); session.next() }.buttonStyle(.link)
                 if selectable.isEmpty {
@@ -565,11 +571,8 @@ private struct SummaryStep: View {
                 Button("Vedi il registro") { selection = .log }
                 Spacer()
                 Button("Fine") {
-                    let rescan = session.changedDisk
-                    model.guided = nil
-                    selection = .overview
                     // Dopo azioni reali i numeri sono cambiati: si rifà l'analisi.
-                    if rescan { Task { await model.scan() } }
+                    model.endGuided(rescan: session.changedDisk)
                 }
                 .buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }

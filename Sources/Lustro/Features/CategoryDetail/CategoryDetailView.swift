@@ -3,7 +3,13 @@ import LustroCore
 import SwiftUI
 
 struct CategoryDetailView: View {
+    @Environment(AppModel.self) private var model
     let category: CategoryResult
+
+    /// Si può pulire da qui se c'è almeno una voce su cui agire (non per le categorie solo informative).
+    private var canClean: Bool {
+        !category.informational && category.items.contains { !$0.excludedFromTotal && $0.action != .reportOnly }
+    }
 
     var body: some View {
         List {
@@ -22,6 +28,17 @@ struct CategoryDetailView: View {
                         StatusBadge(category: category)
                     }
                     CategoryInfoLine(categoryID: category.id)
+                    if canClean {
+                        Button {
+                            model.startGuided(only: category.id)
+                            model.pendingSelection = .guided
+                        } label: {
+                            Label("Pulisci questa categoria\(model.settings.dryRun ? " (prova)" : "")…", systemImage: "wand.and.sparkles")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.isScanning)
+                        .padding(.top, 4)
+                    }
                     ForEach(category.notes, id: \.self) { note in
                         Label(note, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
                     }

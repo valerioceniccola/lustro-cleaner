@@ -49,7 +49,7 @@ Ogni scelta tecnica deriva da qui. In caso di dubbio, l'app **non fa nulla** e l
 - **Non sandboxed**, firmata con **Developer ID** e notarizzata, fuori dall'App Store: la sandbox impedisce di leggere `~/Library` e le altre app.
 - **Accesso completo al disco** obbligatorio. Al primo avvio un onboarding spiega perché serve e apre la pagina giusta con `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`. Senza questo permesso le sezioni interessate mostrano "non leggibile", come fa lo script.
 - **Barra dei menu**: `MenuBarExtra` con stile `.window`.
-- **Avvio al login**: `SMAppService.mainApp`.
+- **Avvio al login**: `SMAppService.mainApp`. Aperta al login (Apple Event `keyAELaunchedAsLogInItem`) parte senza finestra e senza icona nel Dock, solo nella barra dei menu.
 - **Controllo periodico**: `NSBackgroundActivityScheduler` (ogni settimana, lunedì alle 10:00 di default, con tolleranza), con l'app residente nella barra dei menu.
 - **Notifiche**: `UserNotifications`, con azioni "Apri" e "Più tardi". Il deep link `lustro://category/<id>` apre direttamente la categoria.
 - **Operazioni da amministratore** (rare: LaunchDaemons in `/Library`): nella v1 si usa `NSAppleScript` con `do shell script "…" with administrator privileges`, con i comandi costruiti solo da percorsi validati. Niente helper privilegiato per ora.
@@ -259,7 +259,7 @@ Il registro si vede nell'app ("Registro") ed è esportabile.
    - Step 0: backup, Accesso completo al disco, app aperte da chiudere (pulsante "Chiudi <App>" con `NSRunningApplication.terminate()`, mai `forceTerminate`). Le app lasciate aperte fanno saltare la loro regola.
    - In ogni step: elenco con checkbox e pulsante «Mostra nel Finder» su ogni riga, «Verifica di nuovo», preselezionato solo ciò che è sicuro, "Salta questo step", e il pulsante principale con il totale selezionato (con "(prova)" se la modalità prova è attiva).
    - Step 6: totale liberato, elementi nel Cestino e cache svuotate, dettaglio per step (incluse le voci «tolte da te, verificate»), nota sullo spazio che torna entro circa 24 ore per via degli snapshot.
-3. **Dettaglio categoria**: la stessa lista, gestibile anche fuori dal percorso guidato.
+3. **Dettaglio categoria**: la stessa lista, gestibile anche fuori dal percorso guidato: «Pulisci questa categoria…» apre solo quello step (più Sicurezza per Cache delle app) e il riepilogo, con le stesse regole.
 4. **Impostazioni**: modalità prova, backup richiesto, controllo automatico, notifiche solo sopra soglia, barra dei menu, soglie per categoria, cartelle progetti, esclusioni, voci "tenute".
 5. **Barra dei menu**: icona, con un puntino quando qualcosa è sopra soglia; finestra con il totale recuperabile, le categorie con stato, "Avvia pulizia guidata", "Apri Lustro", "Analizza ora".
 
