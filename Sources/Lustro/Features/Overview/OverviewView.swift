@@ -184,18 +184,37 @@ struct StatusBadge: View {
 }
 
 struct TimeMachineSummary: View {
+    @Environment(AppModel.self) private var model
     let status: TimeMachineStatus
 
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: "clock.arrow.circlepath").font(.title2).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Time Machine").font(.headline)
-                Text(TimeMachineView.describe(status)).font(.callout).foregroundStyle(.secondary)
+                Text("Backup di Time Machine").font(.headline)
+                Text(BackupText.status(model.backupStatus, requiredDays: model.settings.requiredBackupDays))
+                    .font(.callout).foregroundStyle(model.backupStatus.allowsNonRegenerable ? Color.secondary : Color.orange)
+                Text(BackupText.purpose + " · \(status.snapshots.count) snapshot locali, che macOS elimina da solo quando serve spazio.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }
         .padding(16)
         .background(.background.secondary, in: .rect(cornerRadius: 12))
+    }
+}
+
+enum BackupText {
+    static let purpose = "Serve per sicurezza: residui e file tuoi si toccano solo se c'è un backup recente"
+
+    static func status(_ status: BackupStatus, requiredDays: Int) -> String {
+        switch status {
+        case .recent(let d):
+            "Ultimo backup \(d.formatted(.relative(presentation: .named))): residui e file tuoi sbloccati"
+        case .tooOld(let d):
+            "Ultimo backup \(d.formatted(.relative(presentation: .named))), più vecchio di \(requiredDays) giorni: residui e file tuoi bloccati"
+        case .unknown:
+            "Nessun backup trovato: residui e file tuoi bloccati, le cache si puliscono comunque"
+        }
     }
 }

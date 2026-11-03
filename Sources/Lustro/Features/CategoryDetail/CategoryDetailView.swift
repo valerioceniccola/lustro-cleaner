@@ -150,36 +150,3 @@ enum AppCleaner {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: UnusedAppsCategory.appCleanerBundleID)
     }
 }
-
-struct TimeMachineView: View {
-    @Environment(AppModel.self) private var model
-
-    static func describe(_ s: TimeMachineStatus) -> String {
-        let backup = s.latestBackup.map { "Ultimo backup \($0.formatted(.relative(presentation: .named)))" }
-            ?? "Ultimo backup sconosciuto (disco non collegato o permesso mancante)"
-        return "\(backup) · \(s.snapshots.count) snapshot locali"
-    }
-
-    var body: some View {
-        List {
-            if let s = model.report?.timeMachine {
-                Section {
-                    Text(Self.describe(s)).padding(.vertical, 4)
-                }
-                Section("Snapshot locali") {
-                    ForEach(s.snapshots, id: \.name) { snap in
-                        HStack {
-                            Text(snap.name).font(.callout.monospaced())
-                            Spacer()
-                            if let d = snap.date {
-                                Text(d.formatted(.relative(presentation: .named))).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
-                    Text("macOS li elimina da solo quando serve spazio.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .navigationTitle("Time Machine")
-    }
-}

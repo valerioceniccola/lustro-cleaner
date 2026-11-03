@@ -15,32 +15,48 @@ struct SettingsView: View {
                 }
                 .disabled(true)
 
-                Picker(selection: $model.settings.requiredBackupDays) {
-                    ForEach([1, 3, 7, 14], id: \.self) { Text("Più recente di \($0) \($0 == 1 ? "giorno" : "giorni")").tag($0) }
-                } label: {
-                    Text("Backup richiesto prima di pulire")
-                    Text("Per residui e file tuoi. Le cache si puliscono comunque.")
-                }
-
                 LabeledContent {
                     Text("Sempre attivo").foregroundStyle(.secondary)
                 } label: {
-                    Label("Tutto ciò che non è cache finisce nel Cestino, mai eliminato direttamente", systemImage: "lock")
+                    Text("Niente viene eliminato direttamente")
+                    Text("Tutto ciò che non è cache finisce nel Cestino, da cui si può recuperare.")
                 }
             } header: { Text("Sicurezza") }
 
             Section {
-                DaysStepper(title: "Progetti dormienti", subtitle: "Proposti se fermi da", value: $model.settings.dormantDays)
-                DaysStepper(title: "Progetti già selezionati", subtitle: "Solo se fermi da", value: $model.settings.preselectDays)
-                DaysStepper(title: "Download vecchi", subtitle: "Più vecchi di", value: $model.settings.downloadDays)
-                DaysStepper(title: "File grandi dimenticati", subtitle: "Non aperti da", value: $model.settings.bigFileDays)
-                DaysStepper(title: "App non usate", subtitle: "Non aperte da", value: $model.settings.unusedAppDays)
+                LabeledContent {
+                    Image(systemName: model.backupStatus.allowsNonRegenerable ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                        .foregroundStyle(model.backupStatus.allowsNonRegenerable ? .green : .orange)
+                } label: {
+                    Text("Stato attuale")
+                    Text(BackupText.status(model.backupStatus, requiredDays: model.settings.requiredBackupDays))
+                }
+
+                Picker(selection: $model.settings.requiredBackupDays) {
+                    ForEach([1, 3, 7, 14], id: \.self) { Text("Fatto al massimo \($0) \($0 == 1 ? "giorno" : "giorni") fa").tag($0) }
+                } label: {
+                    Text("Backup richiesto")
+                    Text("Residui di app e file tuoi non si ricreano: Lustro li tocca solo se l'ultimo backup è abbastanza recente, così puoi sempre recuperarli. Cache e cartelle ricreabili si puliscono comunque.")
+                }
+            } header: { Text("Backup di Time Machine") }
+
+            Section {
+                DaysPicker(title: "Progetti dormienti", subtitle: "Proposti se fermi da almeno",
+                           value: $model.settings.dormantDays, options: [30, 60, 90, 180, 365])
+                DaysPicker(title: "Progetti già selezionati", subtitle: "Spuntati in partenza se fermi da almeno",
+                           value: $model.settings.preselectDays, options: [90, 180, 365, 730])
+                DaysPicker(title: "Download vecchi", subtitle: "Elementi in Download più vecchi di",
+                           value: $model.settings.downloadDays, options: [30, 60, 90, 180, 365])
+                DaysPicker(title: "File grandi dimenticati", subtitle: "File oltre 1 GB non aperti da",
+                           value: $model.settings.bigFileDays, options: [90, 180, 365, 730])
+                DaysPicker(title: "App non usate", subtitle: "App non aperte da",
+                           value: $model.settings.unusedAppDays, options: [90, 180, 365, 730])
             } header: { Text("Regole") } footer: { Text("Valgono dalla prossima analisi.") }
 
             Section {
-                ThresholdStepper(title: "Progetti dormienti", id: "dormantProjects", defaultGB: 5, settings: $model.settings)
-                ThresholdStepper(title: "Package manager", id: "packageManagers", defaultGB: 5, settings: $model.settings)
-                ThresholdStepper(title: "Cache delle app", id: "appCaches", defaultGB: 5, settings: $model.settings)
+                ThresholdPicker(title: "Progetti dormienti", id: "dormantProjects", defaultGB: 5, settings: $model.settings)
+                ThresholdPicker(title: "Package manager", id: "packageManagers", defaultGB: 5, settings: $model.settings)
+                ThresholdPicker(title: "Cache delle app", id: "appCaches", defaultGB: 5, settings: $model.settings)
             } header: { Text("Soglie per categoria") } footer: {
                 Text("Sopra soglia la categoria diventa arancione; oltre il doppio, rossa.")
             }
@@ -61,20 +77,37 @@ struct SettingsView: View {
     }
 }
 
-private struct DaysStepper: View {
+/// Durata leggibile: 60 → "2 mesi", 365 → "1 anno".
+func durationText(_ days: Int) -> String {
+    switch days {
+    case 365: "1 anno"
+    case let d where d % 365 == 0: "\(d / 365) anni"
+    case 30: "1 mese"
+    case let d where d % 30 == 0: "\(d / 30) mesi"
+    case 1: "1 giorno"
+    default: "\(days) giorni"
+    }
+}
+
+private struct DaysPicker: View {
     let title: String
     let subtitle: String
     @Binding var value: Int
+    let options: [Int]
 
     var body: some View {
-        Stepper(value: $value, in: 7...3650, step: value < 30 ? 1 : 30) {
+        // Un valore scelto in passato e non tra le opzioni resta visibile.
+        let all = Array(Set(options + [value])).sorted()
+        Picker(selection: $value) {
+            ForEach(all, id: \.self) { Text(durationText($0)).tag($0) }
+        } label: {
             Text(title)
-            Text("\(subtitle) \(value) giorni")
+            Text("\(subtitle) \(durationText(value))")
         }
     }
 }
 
-private struct ThresholdStepper: View {
+private struct ThresholdPicker: View {
     let title: String
     let id: String
     let defaultGB: Int
@@ -85,8 +118,9 @@ private struct ThresholdStepper: View {
             get: { settings.thresholdsGB[id] ?? defaultGB },
             set: { settings.thresholdsGB[id] = $0 == defaultGB ? nil : $0 }
         )
-        Stepper(value: value, in: 1...200) {
-            LabeledContent(title) { Text("\(value.wrappedValue) GB").monospacedDigit() }
+        let all = Array(Set([1, 2, 3, 5, 10, 20, 50, value.wrappedValue])).sorted()
+        Picker(title, selection: value) {
+            ForEach(all, id: \.self) { Text("\($0) GB").tag($0) }
         }
     }
 }

@@ -39,12 +39,6 @@ struct ContentView: View {
                 }
 
                 Section("Altro") {
-                    HStack {
-                        Label("Time Machine", systemImage: "clock.arrow.circlepath")
-                        Spacer()
-                        if model.isLoading(.timeMachine) { ProgressView().controlSize(.mini) }
-                    }
-                    .tag(SidebarItem.timeMachine)
                     Label("Registro", systemImage: "list.bullet.rectangle").tag(SidebarItem.log)
                     Label("Impostazioni", systemImage: "gearshape").tag(SidebarItem.settings)
                 }
@@ -57,8 +51,6 @@ struct ContentView: View {
                     if let c = model.report?.category(id) {
                         CategoryDetailView(category: c).loading(model.isLoading(.category(id)))
                     }
-                case .timeMachine:
-                    TimeMachineView().loading(model.isLoading(.timeMachine), label: "Leggo Time Machine…")
                 case .guided:
                     GuidedView(selection: $selection)
                 case .log:
