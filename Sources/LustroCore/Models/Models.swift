@@ -222,6 +222,16 @@ public struct ScanSettings: Codable, Sendable, Equatable {
     /// Voci segnate «Tieni»: non vengono più proposte (§4.4).
     public var keptPaths: [String]
 
+    // Barra dei menu, controllo periodico e notifiche (M5).
+    public var showMenuBar: Bool
+    public var autoCheck: Bool
+    /// Giorno della settimana come in `Calendar` (1 = domenica, 2 = lunedì…).
+    public var autoCheckWeekday: Int
+    public var autoCheckHour: Int
+    public var notifyOnlyAboveThreshold: Bool
+    /// L'unica pulizia automatica consentita: le cache dei package manager, con i comandi ufficiali (§4.2). Spenta di default.
+    public var autoCleanPackageManagers: Bool
+
     public init(
         projectRoots: [URL] = [Paths.home.appendingPathComponent("Developer")],
         dormantDays: Int = 60,
@@ -233,7 +243,13 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         requiredBackupDays: Int = 3,
         dryRun: Bool = true,
         thresholdsGB: [String: Int] = [:],
-        keptPaths: [String] = []
+        keptPaths: [String] = [],
+        showMenuBar: Bool = true,
+        autoCheck: Bool = true,
+        autoCheckWeekday: Int = 2,
+        autoCheckHour: Int = 10,
+        notifyOnlyAboveThreshold: Bool = true,
+        autoCleanPackageManagers: Bool = false
     ) {
         self.projectRoots = projectRoots
         self.dormantDays = dormantDays
@@ -246,6 +262,12 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         self.dryRun = dryRun
         self.thresholdsGB = thresholdsGB
         self.keptPaths = keptPaths
+        self.showMenuBar = showMenuBar
+        self.autoCheck = autoCheck
+        self.autoCheckWeekday = autoCheckWeekday
+        self.autoCheckHour = autoCheckHour
+        self.notifyOnlyAboveThreshold = notifyOnlyAboveThreshold
+        self.autoCleanPackageManagers = autoCleanPackageManagers
     }
 
     /// Ogni campo mancante prende il valore predefinito, così le impostazioni salvate sopravvivono agli aggiornamenti.
@@ -263,6 +285,12 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? d.dryRun
         thresholdsGB = try c.decodeIfPresent([String: Int].self, forKey: .thresholdsGB) ?? d.thresholdsGB
         keptPaths = try c.decodeIfPresent([String].self, forKey: .keptPaths) ?? d.keptPaths
+        showMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showMenuBar) ?? d.showMenuBar
+        autoCheck = try c.decodeIfPresent(Bool.self, forKey: .autoCheck) ?? d.autoCheck
+        autoCheckWeekday = try c.decodeIfPresent(Int.self, forKey: .autoCheckWeekday) ?? d.autoCheckWeekday
+        autoCheckHour = try c.decodeIfPresent(Int.self, forKey: .autoCheckHour) ?? d.autoCheckHour
+        notifyOnlyAboveThreshold = try c.decodeIfPresent(Bool.self, forKey: .notifyOnlyAboveThreshold) ?? d.notifyOnlyAboveThreshold
+        autoCleanPackageManagers = try c.decodeIfPresent(Bool.self, forKey: .autoCleanPackageManagers) ?? d.autoCleanPackageManagers
     }
 
     public func threshold(_ categoryID: String, default value: Int64) -> Int64 {

@@ -279,6 +279,8 @@ Stile: macOS nativo (componenti SwiftUI standard, colori di sistema, SF Symbols)
    - Prima di agire: conferma con l'elenco delle voci; per i servizi si ricontrolla che il programma manchi ancora. In `/Library` si disattiva e si sposta con `do shell script … with administrator privileges`, con percorsi validati (solo `/Library/LaunchAgents|LaunchDaemons/<nome>.plist`).
    - I file dell'utente (File dimenticati) si spostano nel Cestino uno alla volta, con conferma e backup recente.
 5. **M5 – Barra dei menu, scheduler, notifiche, avvio al login.**
+   - Fatto: `MenuBarExtra` (stile finestra) con puntino sopra soglia; chiudendo la finestra Lustro resta nella barra dei menu e sparisce dal Dock. Controllo: `NSBackgroundActivityScheduler` ogni ora (tolleranza 10 minuti) chiede a `ScheduleRule` se è passato l'appuntamento (default lunedì alle 10); se il Mac era spento, parte alla prima occasione. Notifiche (`NotificationPlanner`): categorie sopra soglia, ogni nuovo residuo, riepilogo mensile dei file dimenticati; «Apri» porta a `lustro://category/<id>`, «Più tardi» la ripropone dopo 24 ore. Pulizia automatica dei package manager facoltativa, spenta di default, rispetta la modalità prova. Avvio al login con `SMAppService.mainApp`.
+   - Attenzione (SwiftUI): nei setter dei binding usati da scene e `MenuBarExtra` si scrive solo se il valore cambia, e le immagini della barra dei menu sono costanti: altrimenti l'app si ridisegna all'infinito.
 
 ## 8. Test
 

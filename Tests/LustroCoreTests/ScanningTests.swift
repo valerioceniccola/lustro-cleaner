@@ -418,3 +418,86 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(log.read().map(\.category) == ["b"])
     }
 }
+
+@Suite struct SchedulingTests {
+    var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Europe/Rome")!
+        return c
+    }
+    func date(_ s: String) -> Date {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        return f.date(from: s)!
+    }
+
+    @Test func nextMondayAtTen() {
+        let rule = ScheduleRule(weekday: 2, hour: 10)
+        // 3 novembre 2026 è un martedì.
+        #expect(rule.next(after: date("2026-11-03 16:00"), calendar: calendar) == date("2026-11-09 10:00"))
+        #expect(rule.next(after: date("2026-11-09 09:59"), calendar: calendar) == date("2026-11-09 10:00"))
+    }
+
+    @Test func dueAfterTheAppointmentEvenIfMissed() {
+        let rule = ScheduleRule(weekday: 2, hour: 10)
+        let firstSeen = date("2026-11-03 16:00")
+        #expect(!rule.isDue(now: date("2026-11-05 12:00"), lastRun: nil, firstSeen: firstSeen, calendar: calendar))
+        #expect(rule.isDue(now: date("2026-11-09 10:05"), lastRun: nil, firstSeen: firstSeen, calendar: calendar))
+        // Mac spento lunedì: parte martedì.
+        #expect(rule.isDue(now: date("2026-11-10 08:00"), lastRun: date("2026-11-02 10:00"), firstSeen: firstSeen, calendar: calendar))
+        // Già fatto questo lunedì: non di nuovo.
+        #expect(!rule.isDue(now: date("2026-11-09 15:00"), lastRun: date("2026-11-09 10:01"), firstSeen: firstSeen, calendar: calendar))
+    }
+}
+
+@Suite struct NotificationPlannerTests {
+    func item(_ cat: String, _ path: String, bytes: Int64 = 1) -> CleanupItem {
+        CleanupItem(categoryID: cat, title: (path as NSString).lastPathComponent, url: URL(fileURLWithPath: path), kind: "k",
+                    sizeBytes: bytes, safety: cat == "leftovers" ? .probablyUnused : .regenerable, action: .moveToTrash)
+    }
+    func report(_ categories: [CategoryResult]) -> ScanReport {
+        ScanReport(date: Date(), disk: nil, categories: categories, timeMachine: TimeMachineStatus(latestBackup: nil, snapshots: []))
+    }
+    func leftovers(_ paths: [String]) -> CategoryResult {
+        CategoryResult(id: "leftovers", title: "Residui di app", summary: "",
+                       groups: [ItemGroup(id: "g", title: "g", items: paths.map { item("leftovers", $0) })], threshold: nil)
+    }
+
+    @Test func aboveThresholdOnlyByDefault() {
+        let big = CategoryResult(id: "dormantProjects", title: "Progetti dormienti", summary: "28 cartelle",
+                                 groups: [ItemGroup(id: "g", title: "g", items: [item("dormantProjects", "/p/node_modules", bytes: 6 * GB.one)])],
+                                 threshold: 5 * GB.one)
+        let small = CategoryResult(id: "packageManagers", title: "Package manager", summary: "",
+                                   groups: [ItemGroup(id: "g", title: "g", items: [item("packageManagers", "/x", bytes: GB.one)])],
+                                   threshold: 5 * GB.one)
+        let n = NotificationPlanner.notices(previous: nil, current: report([big, small]), settings: ScanSettings(), lastMonthlySummary: nil)
+        #expect(n.map(\.id) == ["above.dormantProjects"])
+        #expect(n[0].categoryID == "dormantProjects")
+
+        let calm = NotificationPlanner.notices(previous: nil, current: report([small]),
+                                               settings: ScanSettings(notifyOnlyAboveThreshold: false), lastMonthlySummary: nil)
+        #expect(calm.map(\.id) == ["ok"])
+    }
+
+    @Test func notifiesOnlyNewLeftovers() {
+        let before = report([leftovers(["/a"])])
+        let after = report([leftovers(["/a", "/b"])])
+        let n = NotificationPlanner.notices(previous: before, current: after, settings: ScanSettings(), lastMonthlySummary: nil)
+        #expect(n.map(\.id) == ["leftovers.new"])
+        #expect(n[0].body == "b")
+        #expect(NotificationPlanner.notices(previous: after, current: after, settings: ScanSettings(), lastMonthlySummary: nil).isEmpty)
+    }
+
+    @Test func forgottenFilesOncePerMonth() {
+        let forgotten = CategoryResult(id: "forgottenFiles", title: "File dimenticati", summary: "2 download vecchi",
+                                       groups: [ItemGroup(id: "g", title: "g", items: [item("forgottenFiles", "/d")])],
+                                       threshold: nil, informational: false)
+        let now = Date()
+        #expect(NotificationPlanner.notices(previous: nil, current: report([forgotten]), settings: ScanSettings(),
+                                            lastMonthlySummary: nil, now: now).map(\.id) == ["forgotten.monthly"])
+        #expect(NotificationPlanner.notices(previous: nil, current: report([forgotten]), settings: ScanSettings(),
+                                            lastMonthlySummary: now, now: now).isEmpty)
+    }
+}

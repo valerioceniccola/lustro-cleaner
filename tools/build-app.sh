@@ -48,6 +48,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key>            <string>NSApplication</string>
   <key>NSHighResolutionCapable</key>     <true/>
   <key>NSHumanReadableCopyright</key>    <string>Uso personale</string>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>         <string>$BUNDLE_ID</string>
+      <key>CFBundleURLSchemes</key>      <array><string>lustro</string></array>
+    </dict>
+  </array>
 </dict>
 </plist>
 PLIST

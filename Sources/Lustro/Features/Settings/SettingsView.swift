@@ -5,6 +5,7 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var confirmRealMode = false
+    @State private var launchAtLogin = LoginItem.isEnabled
 
     var body: some View {
         @Bindable var model = model
@@ -50,6 +51,43 @@ struct SettingsView: View {
                     Text("Residui di app e file tuoi non si ricreano: Lustro li tocca solo se l'ultimo backup è abbastanza recente, così puoi sempre recuperarli. Cache e cartelle ricreabili si puliscono comunque.")
                 }
             } header: { Text("Backup di Time Machine") }
+
+            Section {
+                Toggle(isOn: $model.settings.autoCheck) {
+                    Text("Analizza in background")
+                    Text(model.settings.autoCheck
+                         ? "Prossima analisi \(model.nextAutoCheck.formatted(date: .complete, time: .shortened)). Se il Mac è spento, parte appena possibile."
+                         : "Spento: Lustro analizza solo quando lo chiedi tu.")
+                }
+                if model.settings.autoCheck {
+                    Picker("Giorno", selection: $model.settings.autoCheckWeekday) {
+                        ForEach([2, 3, 4, 5, 6, 7, 1], id: \.self) { Text(Calendar.current.weekdaySymbols[$0 - 1].capitalized).tag($0) }
+                    }
+                    Picker("Ora", selection: $model.settings.autoCheckHour) {
+                        ForEach(6...22, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
+                    }
+                }
+                Toggle(isOn: $model.settings.notifyOnlyAboveThreshold) {
+                    Text("Notifica solo sopra soglia")
+                    Text("Se tutto è in ordine, nessuna notifica. I nuovi residui e il riepilogo mensile dei file dimenticati arrivano comunque.")
+                }
+                Toggle(isOn: $model.settings.autoCleanPackageManagers) {
+                    Text("Pulisci da solo le cache dei package manager")
+                    Text("Dopo l'analisi in background lancia i comandi ufficiali (npm, pnpm, CocoaPods, Homebrew…). Rispetta la modalità prova. È l'unica pulizia automatica.")
+                }
+                .disabled(!model.settings.autoCheck)
+            } header: { Text("Controllo automatico") }
+
+            Section {
+                Toggle(isOn: $model.settings.showMenuBar) {
+                    Text("Mostra nella barra dei menu")
+                    Text("Icona con lo stato (un puntino se qualcosa è sopra soglia) e accesso rapido. Serve anche al controllo in background: chiudendo la finestra Lustro resta lì.")
+                }
+                Toggle(isOn: Binding(get: { launchAtLogin }, set: { LoginItem.set($0); launchAtLogin = LoginItem.isEnabled })) {
+                    Text("Apri Lustro al login")
+                    Text("Così il controllo settimanale funziona anche dopo un riavvio.")
+                }
+            } header: { Text("Barra dei menu e avvio") }
 
             Section {
                 DaysPicker(title: "Progetti dormienti", subtitle: "Proposti se fermi da almeno",

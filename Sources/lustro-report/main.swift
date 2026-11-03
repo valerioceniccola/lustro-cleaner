@@ -29,6 +29,18 @@ if let i = CommandLine.arguments.firstIndex(of: "--only"), i + 1 < CommandLine.a
     exit(0)
 }
 
+if CommandLine.arguments.contains("--load-last") {
+    let dec = JSONDecoder()
+    dec.dateDecodingStrategy = .iso8601
+    do {
+        let r = try dec.decode(ScanReport.self, from: Data(contentsOf: Scanner.storeURL))
+        print("OK: versione \(r.version), \(r.categories.count) categorie")
+    } catch {
+        print("Errore: \(error)")
+    }
+    exit(0)
+}
+
 if CommandLine.arguments.contains("--bundle-index") {
     let start = Date()
     let index = BundleIndex.build()

@@ -62,9 +62,14 @@ struct ContentView: View {
                 }
             }
             .sheet(isPresented: Bindable(model).showEmptyTrash) { EmptyTrashSheet().environment(model) }
+            .onOpenURL { model.open($0) }
+            .onChange(of: model.pendingSelection, initial: true) { _, section in
+                if let section { selection = section; model.pendingSelection = nil }
+            }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 let had = model.hasFullDiskAccess
-                model.hasFullDiskAccess = Permissions.hasFullDiskAccess
+                let now = Permissions.hasFullDiskAccess
+                if now != had { model.hasFullDiskAccess = now }
                 // Permesso appena concesso: si rifà l'analisi, così spariscono i "non leggibile".
                 if !had && model.hasFullDiskAccess { Task { await model.scan() } }
             }

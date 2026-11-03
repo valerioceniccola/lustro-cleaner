@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct LustroApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
-    @State private var model = AppModel()
+    @State private var model = AppModel.shared
 
     var body: some Scene {
         Window("Lustro", id: "main") {
@@ -17,6 +17,18 @@ struct LustroApp: App {
                 .task { await model.loadOrScan() }
         }
         .defaultSize(width: 1100, height: 760)
+
+        // Si scrive solo se il valore cambia: SwiftUI richiama il setter a ogni disegno, e ogni scrittura
+        // su `settings` farebbe ridisegnare l'app all'infinito.
+        MenuBarExtra(isInserted: Binding(get: { model.settings.showMenuBar },
+                                         set: { if model.settings.showMenuBar != $0 { model.settings.showMenuBar = $0 } })) {
+            MenuBarView()
+                .environment(model)
+                .environment(\.locale, Locale(identifier: "it_IT"))
+        } label: {
+            MenuBarIcon().environment(model)
+        }
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
@@ -47,14 +59,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Avviata con `swift run` non è un bundle: serve per avere finestra e Dock.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
+        Notifier.shared.setUp()
+        // Finestra chiusa ma Lustro resta nella barra dei menu: via l'icona dal Dock. Si fa qui, sulla chiusura vera
+        // della finestra, e non nelle viste SwiftUI, dove cambiare la politica fa ridisegnare tutto in un ciclo.
+        NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+            guard let window = note.object as? NSWindow, window.identifier?.rawValue.contains("main") == true else { return }
+            MainActor.assumeIsolated {
+                if AppModel.shared.settings.showMenuBar { NSApp.setActivationPolicy(.accessory) }
+            }
+        }
+        MainActor.assumeIsolated {
+            let model = AppModel.shared
+            model.autoChecker.start(model)
+            Task {
+                await model.loadOrScan()
+                await model.autoCheckIfDue()
+            }
+        }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    /// Con l'icona nella barra dei menu Lustro resta aperta anche senza finestre, per il controllo settimanale.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        !ScanSettings.load().showMenuBar
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated { urls.forEach { AppModel.shared.open($0) } }
+    }
 }
 
 @MainActor @Observable
 final class AppModel {
+    static let shared = AppModel()
+
     var report: ScanReport?
+    /// La sezione da mostrare alla prossima apertura della finestra (menu, notifiche, link `lustro://`).
+    var pendingSelection: SidebarItem?
+    /// Apre la finestra principale; lo imposta una vista che ha accesso a `openWindow`.
+    @ObservationIgnored var openMainWindow: (() -> Void)?
+    @ObservationIgnored let autoChecker = AutoChecker()
     var progress: String?
     var settings = ScanSettings.load() {
         didSet { if settings != oldValue { settings.save() } }
@@ -77,6 +120,59 @@ final class AppModel {
         guard let category = report?.category(item.categoryID) else { return }
         report?.replace(category.removing(key: item.key))
         if let report { try? Scanner.save(report) }
+    }
+
+    var hasAboveThreshold: Bool {
+        report?.categories.contains { $0.status == .above || $0.status == .farAbove } ?? false
+    }
+
+    var scheduleRule: ScheduleRule { ScheduleRule(weekday: settings.autoCheckWeekday, hour: settings.autoCheckHour) }
+    var nextAutoCheck: Date { scheduleRule.next(after: AutoCheckDates.lastRun ?? AutoCheckDates.firstSeen) }
+
+    /// `lustro://category/<id>`, `lustro://guided`, `lustro://overview`: porta alla sezione e apre la finestra.
+    func open(_ url: URL) {
+        guard url.scheme == "lustro" else { return }
+        switch url.host() {
+        case "category": pendingSelection = .category(url.lastPathComponent)
+        case "guided":
+            if guided == nil { startGuided() }
+            pendingSelection = .guided
+        default: pendingSelection = .overview
+        }
+        if let openMainWindow { openMainWindow() }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate()
+    }
+
+    /// Chiamato ogni ora: se è passato l'appuntamento settimanale, analizza e manda le notifiche.
+    func autoCheckIfDue() async {
+        guard settings.autoCheck, !isScanning,
+              scheduleRule.isDue(now: Date(), lastRun: AutoCheckDates.lastRun, firstSeen: AutoCheckDates.firstSeen) else { return }
+        let previous = report
+        await scan()
+        AutoCheckDates.lastRun = Date()
+        guard let current = report else { return }
+
+        if settings.autoCleanPackageManagers, let category = current.category("packageManagers") {
+            // L'unica pulizia automatica consentita: le cache dei package manager con i comandi ufficiali.
+            let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: settings.dryRun) { _ in false }
+            let items = category.items.filter(\.preselected)
+            let entries = await Task.detached { items.map(runner.execute) }.value
+            try? log.append(entries)
+            logChanged()
+            let freed = entries.filter(\.isOK).reduce(0) { $0 + $1.bytes }
+            if freed > 0 {
+                await Notifier.shared.post([Notice(id: "auto.packageManagers",
+                                                   title: settings.dryRun ? "Package manager (prova)" : "Cache dei package manager pulite",
+                                                   body: "\(ByteFormat.string(freed))\(settings.dryRun ? " si libererebbero" : " liberati") con i comandi ufficiali.",
+                                                   categoryID: "packageManagers")])
+            }
+        }
+
+        let notices = NotificationPlanner.notices(previous: previous, current: current, settings: settings,
+                                                  lastMonthlySummary: AutoCheckDates.lastMonthlySummary)
+        if notices.contains(where: { $0.id == "forgotten.monthly" }) { AutoCheckDates.lastMonthlySummary = Date() }
+        await Notifier.shared.post(notices)
     }
 
     func startGuided() {
