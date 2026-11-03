@@ -45,7 +45,7 @@ enum CategoryInfo {
                 ("Bun", "bun pm cache rm: svuota la cache di Bun."),
                 ("CocoaPods", "pod cache clean --all: svuota la cache dei pod scaricati. I Pods dei progetti non si toccano."),
                 ("Homebrew", "brew cleanup --prune=all: toglie i download e le versioni vecchie delle formule; quelle in uso restano. Lustro non aggiorna Homebrew."),
-                ("Swift PM", "Non ha un comando: il contenuto della sua cache va nel Cestino."),
+                ("Swift PM", "Non ha un comando: il contenuto della sua cache (~/Library/Caches/org.swift.swiftpm) va nel Cestino, solo con Xcode chiuso. La configurazione in ~/Library/org.swift.swiftpm non si tocca mai."),
                 ("Come li lancia", "Senza passare dalla shell, con il percorso esatto del programma, e li ferma dopo 5 minuti. L'output finisce nel Registro, e lo spazio liberato è misurato prima e dopo."),
                 ("Solo se installato", "Se lo strumento non è installato, la sua riga non compare."),
             ] + common

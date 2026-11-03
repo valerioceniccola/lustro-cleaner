@@ -147,7 +147,7 @@ L'ordine conta: i Progetti vengono prima dei Package manager perché `pnpm store
 | pnpm | `~/Library/pnpm/store` | `pnpm store prune` |
 | Yarn | `~/Library/Caches/Yarn`, `~/.yarn/berry/cache` | `yarn cache clean` |
 | CocoaPods | `~/Library/Caches/CocoaPods` | `pod cache clean --all` |
-| Swift PM | `~/Library/Caches/org.swift.swiftpm` | `moveToTrash` del contenuto |
+| Swift PM | `~/Library/Caches/org.swift.swiftpm` (solo con Xcode chiuso) | `moveToTrash` del contenuto. `~/Library/org.swift.swiftpm` non si tocca: è configurazione e impronte di sicurezza |
 | Homebrew | `brew --cache` | `brew cleanup --prune=all` (con `HOMEBREW_NO_AUTO_UPDATE=1`) |
 
 - Se il tool non è installato, la riga non compare.

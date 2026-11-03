@@ -13,6 +13,8 @@ public struct PackageManagersCategory: CleanupCategory {
         public let executable: String?        // nil: non serve un eseguibile (es. SPM)
         public let paths: [URL]
         public let action: CleanupAction
+        /// App che usa la cache: se è aperta la voce si salta.
+        public var requiresClosedApp: String? = nil
     }
 
     public static var tools: [Tool] {
@@ -36,9 +38,11 @@ public struct PackageManagersCategory: CleanupCategory {
             Tool(name: "CocoaPods", executable: "pod",
                  paths: [h.appendingPathComponent("Library/Caches/CocoaPods")],
                  action: .officialCommand(["pod", "cache", "clean", "--all"])),
+            // Solo la cache. ~/Library/org.swift.swiftpm non si tocca: contiene la configurazione (collections.json)
+            // e le impronte di sicurezza dei pacchetti, non cose che si riscaricano.
             Tool(name: "Swift PM", executable: nil,
-                 paths: [h.appendingPathComponent("Library/Caches/org.swift.swiftpm"), h.appendingPathComponent("Library/org.swift.swiftpm")],
-                 action: .emptyFolderContents),
+                 paths: [h.appendingPathComponent("Library/Caches/org.swift.swiftpm")],
+                 action: .emptyFolderContents, requiresClosedApp: "com.apple.dt.Xcode"),
         ]
     }
 
@@ -68,7 +72,9 @@ public struct PackageManagersCategory: CleanupCategory {
                     sizeBytes: size,
                     safety: .regenerable,
                     action: tool.action,
-                    preselected: true
+                    requiresClosedApp: tool.requiresClosedApp,
+                    preselected: true,
+                    note: tool.requiresClosedApp != nil ? "solo con Xcode chiuso" : nil
                 ))
             }
         }

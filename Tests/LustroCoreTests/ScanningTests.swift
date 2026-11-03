@@ -501,3 +501,13 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
                                             lastMonthlySummary: now, now: now).isEmpty)
     }
 }
+
+@Suite struct PackageManagerRulesTests {
+    @Test func swiftPMConfigurationIsNeverCleaned() {
+        let paths = PackageManagersCategory.tools.flatMap(\.paths).map(\.path)
+        #expect(paths.contains(Paths.inHome("Library/Caches/org.swift.swiftpm").path))
+        #expect(!paths.contains(Paths.inHome("Library/org.swift.swiftpm").path))
+        let spm = PackageManagersCategory.tools.first { $0.name == "Swift PM" }
+        #expect(spm?.requiresClosedApp == "com.apple.dt.Xcode")
+    }
+}
