@@ -1,0 +1,68 @@
+#!/bin/bash
+# =============================================================================
+#  build-app.sh — crea build/Lustro.app, firmata con Developer ID
+#
+#  Uso:   tools/build-app.sh             (crea build/Lustro.app)
+#         tools/build-app.sh --install   (e la copia in /Applications, chiudendo quella aperta)
+#
+#  La firma resta la stessa a ogni build: così l'Accesso completo al disco
+#  concesso una volta non va ridato dopo ogni aggiornamento.
+# =============================================================================
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+BUNDLE_ID="it.valerioceniccola.lustro"
+VERSION="0.1"
+BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
+IDENTITY="${LUSTRO_SIGN_IDENTITY:-Developer ID Application}"
+APP="build/Lustro.app"
+
+echo "→ Compilo (release)…"
+swift build -c release --product Lustro
+BIN="$(swift build -c release --show-bin-path)/Lustro"
+
+echo "→ Creo $APP"
+rm -rf "$APP"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+cp "$BIN" "$APP/Contents/MacOS/Lustro"
+cp Packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>          <string>$BUNDLE_ID</string>
+  <key>CFBundleName</key>                <string>Lustro</string>
+  <key>CFBundleDisplayName</key>         <string>Lustro</string>
+  <key>CFBundleExecutable</key>          <string>Lustro</string>
+  <key>CFBundleIconFile</key>            <string>AppIcon</string>
+  <key>CFBundlePackageType</key>         <string>APPL</string>
+  <key>CFBundleShortVersionString</key>  <string>$VERSION</string>
+  <key>CFBundleVersion</key>             <string>$BUILD_NUMBER</string>
+  <key>CFBundleDevelopmentRegion</key>   <string>it</string>
+  <key>LSMinimumSystemVersion</key>      <string>26.0</string>
+  <key>LSApplicationCategoryType</key>   <string>public.app-category.utilities</string>
+  <key>NSPrincipalClass</key>            <string>NSApplication</string>
+  <key>NSHighResolutionCapable</key>     <true/>
+  <key>NSHumanReadableCopyright</key>    <string>Uso personale</string>
+</dict>
+</plist>
+PLIST
+
+echo "→ Firmo con \"$IDENTITY\""
+codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+codesign --verify --strict "$APP"
+
+if [ "${1:-}" = "--install" ]; then
+  echo "→ Installo in /Applications"
+  osascript -e 'tell application id "'"$BUNDLE_ID"'" to quit' >/dev/null 2>&1 || true
+  sleep 1
+  rm -rf /Applications/Lustro.app
+  ditto "$APP" /Applications/Lustro.app
+  echo "Fatto: /Applications/Lustro.app"
+else
+  echo "Fatto: $APP"
+fi

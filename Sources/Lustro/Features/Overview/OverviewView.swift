@@ -1,3 +1,4 @@
+import AppKit
 import LustroCore
 import SwiftUI
 
@@ -9,6 +10,21 @@ struct OverviewView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 header
+
+                if !model.hasFullDiskAccess {
+                    HStack(spacing: 12) {
+                        Image(systemName: "lock.shield").font(.title2).foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Serve l'Accesso completo al disco").font(.headline)
+                            Text("Senza, Lustro non può leggere alcune cartelle (backup dell'iPhone, Cestino, Time Machine, alcune cache) e le mostra come «non leggibile». Attivalo per Lustro e torna qui: l'analisi riparte da sola.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button("Apri Impostazioni") { NSWorkspace.shared.open(Permissions.fullDiskAccessSettings) }
+                    }
+                    .padding(14)
+                    .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
+                }
 
                 Label("Solo analisi. In questa versione Lustro misura e basta: non sposta né cancella nulla.",
                       systemImage: "eye")

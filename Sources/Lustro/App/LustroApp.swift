@@ -40,6 +40,8 @@ final class AppModel {
     var report: ScanReport?
     var progress: String?
     var settings = ScanSettings()
+    /// Senza questo permesso alcune voci risultano "non leggibile". Si ricontrolla quando l'app torna in primo piano.
+    var hasFullDiskAccess = Permissions.hasFullDiskAccess
     /// Le sezioni in analisi in questo momento: la loro vista mostra il caricamento.
     private(set) var loading: Set<SidebarItem> = []
 
@@ -59,11 +61,12 @@ final class AppModel {
 
     func scan() async {
         guard !isScanning else { return }
+        hasFullDiskAccess = Permissions.hasFullDiskAccess
         let settings = settings
         let ids = Scanner.categories(settings: settings).map(\.id)
         loading = Set(ids.map(SidebarItem.category) + [.overview, .timeMachine])
         progress = "Analisi in corso… 0 di \(ids.count)"
-        let result = await Scanner.scanAll(settings: settings) { finished in
+        let result = await Scanner.scanAll(settings: settings) { [weak self] finished in
             Task { @MainActor [weak self] in self?.finished(finished, total: ids.count) }
         }
         report = result

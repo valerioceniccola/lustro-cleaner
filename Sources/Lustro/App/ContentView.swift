@@ -1,3 +1,4 @@
+import AppKit
 import LustroCore
 import SwiftUI
 
@@ -55,6 +56,12 @@ struct ContentView: View {
                 default:
                     OverviewView(selection: $selection)
                 }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                let had = model.hasFullDiskAccess
+                model.hasFullDiskAccess = Permissions.hasFullDiskAccess
+                // Permesso appena concesso: si rifà l'analisi, così spariscono i "non leggibile".
+                if !had && model.hasFullDiskAccess { Task { await model.scan() } }
             }
             .toolbar {
                 ToolbarItem {
