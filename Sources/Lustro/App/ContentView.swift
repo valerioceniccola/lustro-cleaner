@@ -88,6 +88,7 @@ struct ContentView: View {
                         Button { Task { await model.scan(section: section) } } label: {
                             Label(scanLabel(section), systemImage: "arrow.clockwise")
                                 .labelStyle(.titleAndIcon)
+                                .padding(.horizontal, 8)
                         }
                         .help(section == .overview ? "Analizza tutte le categorie" : "Analizza solo questa sezione")
                     }
