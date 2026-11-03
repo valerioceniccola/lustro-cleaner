@@ -74,6 +74,7 @@ private struct LogRow: View {
     private var icon: String {
         switch entry.action {
         case "manual": "person.crop.circle.badge.checkmark"
+        case "emptyTrash": "trash.slash"
         case "officialCommand": "terminal"
         case "emptyFolderContents": "square.stack.3d.up"
         default: "trash"
@@ -87,6 +88,7 @@ private struct LogRow: View {
         case "officialCommand": entry.command.map { "Comando `\($0)`" } ?? "Comando ufficiale"
         case "unloadAndTrash": "Servizio disattivato e nel Cestino"
         case "manual": "Tolta da te, verificata"
+        case "emptyTrash": "Eliminata definitivamente dal Cestino"
         default: entry.action
         }
     }

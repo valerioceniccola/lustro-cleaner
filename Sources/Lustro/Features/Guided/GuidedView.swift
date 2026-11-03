@@ -530,9 +530,7 @@ private struct SummaryStep: View {
                 .frame(maxWidth: .infinity)
             }
             Footer {
-                Button("Apri il Cestino") {
-                    NSWorkspace.shared.open(URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".Trash"))
-                }
+                Button("Svuota il Cestino…") { model.showEmptyTrash = true }
                 Button("Vedi il registro") { selection = .log }
                 Spacer()
                 Button("Fine") {

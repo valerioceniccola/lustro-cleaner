@@ -47,6 +47,7 @@ struct OverviewView: View {
                         }
                     }
                     TimeMachineSummary(status: report.timeMachine).loading(model.isLoading(.timeMachine), label: nil)
+                    TrashCard()
                 } else if model.isScanning {
                     ProgressView("Prima analisi in corso…").frame(maxWidth: .infinity).padding(40)
                 }
@@ -200,6 +201,25 @@ struct TimeMachineSummary: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+        }
+        .padding(16)
+        .background(.background.secondary, in: .rect(cornerRadius: 12))
+    }
+}
+
+struct TrashCard: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "trash").font(.title2).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Cestino").font(.headline)
+                Text("Quello che Lustro sposta finisce qui e si può recuperare. Svuotarlo è definitivo.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer()
+            Button("Svuota il Cestino…") { model.showEmptyTrash = true }
         }
         .padding(16)
         .background(.background.secondary, in: .rect(cornerRadius: 12))

@@ -61,6 +61,7 @@ struct ContentView: View {
                     OverviewView(selection: $selection)
                 }
             }
+            .sheet(isPresented: Bindable(model).showEmptyTrash) { EmptyTrashSheet().environment(model) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 let had = model.hasFullDiskAccess
                 model.hasFullDiskAccess = Permissions.hasFullDiskAccess

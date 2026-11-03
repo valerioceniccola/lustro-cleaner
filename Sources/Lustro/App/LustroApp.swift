@@ -60,6 +60,7 @@ final class AppModel {
         didSet { if settings != oldValue { settings.save() } }
     }
     var guided: GuidedSession?
+    var showEmptyTrash = false
     let log = ActionLog.standard
     /// Cambia a ogni scrittura nel registro, così la sua vista si ricarica.
     private(set) var logVersion = 0

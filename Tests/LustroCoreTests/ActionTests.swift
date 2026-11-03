@@ -22,6 +22,23 @@ final class FakeOps: FileOperations, @unchecked Sendable {
         commands.append((executable, args))
         return Shell.Output(status: commandStatus, stdout: "fatto", stderr: "")
     }
+
+    private(set) var removed: [URL] = []
+    private(set) var unlocked: [URL] = []
+    /// Elementi «bloccati»: si eliminano solo dopo `unlock`.
+    var locked: Set<URL> = []
+
+    func remove(_ url: URL) throws {
+        lock.lock(); defer { lock.unlock() }
+        if locked.contains(url) { throw CocoaError(.fileWriteNoPermission) }
+        removed.append(url)
+    }
+
+    func unlock(_ url: URL) {
+        lock.lock(); defer { lock.unlock() }
+        unlocked.append(url)
+        locked.remove(url)
+    }
 }
 
 /// Prepara voce ed esecutore su una cartella finta, con la stessa logica dell'app.
@@ -205,5 +222,76 @@ struct ActionFixture {
         #expect(Revalidator.sizeMatches(100 * 1024 * 1024, 109 * 1024 * 1024))
         #expect(!Revalidator.sizeMatches(100 * 1024 * 1024, 120 * 1024 * 1024))
         #expect(Revalidator.sizeMatches(8 * 1024, 900 * 1024))   // sotto 1 MB di differenza
+    }
+}
+
+@Suite struct TrashEmptierTests {
+    func make(_ f: ActionFixture, open: [String: Set<String>] = [:]) throws -> (TrashEmptier, URL) {
+        let trash = try f.sandbox.dir(".Trash")
+        let emptier = TrashEmptier(trashFolders: [trash], ops: f.ops, openFiles: { _ in open })
+        return (emptier, trash)
+    }
+
+    @Test func listsEverythingInTheTrashWithSizes() throws {
+        let f = try ActionFixture()
+        let (emptier, _) = try make(f)
+        try f.sandbox.file(".Trash/a.bin", bytes: 40_000)
+        try f.sandbox.file(".Trash/folder/b.bin", bytes: 10_000)
+        try f.sandbox.file(".Trash/.DS_Store")
+        let items = emptier.contents()
+        #expect(items.map(\.url.lastPathComponent) == ["a.bin", "folder"])
+        #expect(items.allSatisfy { $0.bytes > 0 })
+    }
+
+    @Test func emptiesEverythingButSkipsItemsInUseUnlessForced() throws {
+        let f = try ActionFixture()
+        let trashPath = f.sandbox.root.appendingPathComponent(".Trash").path
+        let (emptier, _) = try make(f, open: [trashPath + "/busy/log.txt": ["Spotify"]])
+        try f.sandbox.file(".Trash/free.bin")
+        try f.sandbox.file(".Trash/busy/log.txt")
+        let items = emptier.contents()
+        #expect(items.first { $0.url.lastPathComponent == "busy" }?.usedBy == ["Spotify"])
+
+        let normal = emptier.empty(items, forceInUse: false, dryRun: false)
+        #expect(f.ops.removed.map(\.lastPathComponent) == ["free.bin"])
+        #expect(normal.first { $0.item.hasSuffix("busy") }?.result == "saltata: in uso da Spotify")
+
+        _ = emptier.empty(items.filter(\.isInUse), forceInUse: true, dryRun: false)
+        #expect(f.ops.removed.map(\.lastPathComponent) == ["free.bin", "busy"])
+    }
+
+    @Test func lockedItemsAreUnlockedOnlyWhenForced() throws {
+        let f = try ActionFixture()
+        let (emptier, trash) = try make(f)
+        try f.sandbox.file(".Trash/locked.bin")
+        let url = trash.appendingPathComponent("locked.bin")
+        f.ops.locked = [url]
+        let items = emptier.contents()
+        #expect(emptier.empty(items, forceInUse: false, dryRun: false)[0].result.hasPrefix("errore"))
+        #expect(f.ops.unlocked.isEmpty)
+        #expect(emptier.empty(items, forceInUse: true, dryRun: false)[0].result == "ok")
+        #expect(f.ops.unlocked == [url])
+    }
+
+    @Test func dryRunDeletesNothing() throws {
+        let f = try ActionFixture()
+        let (emptier, _) = try make(f)
+        try f.sandbox.file(".Trash/a.bin")
+        let entries = emptier.empty(emptier.contents(), forceInUse: true, dryRun: true)
+        #expect(entries.map(\.result) == ["ok"])
+        #expect(entries.allSatisfy { $0.dryRun && $0.action == "emptyTrash" })
+        #expect(f.ops.removed.isEmpty)
+    }
+
+    @Test func neverDeletesOutsideTheTrash() throws {
+        let f = try ActionFixture()
+        let (emptier, _) = try make(f)
+        let precious = try f.sandbox.file("Documents/precious.txt")
+        let fake = TrashEmptier.Item(url: precious, bytes: 1, usedBy: [])
+        let nested = try f.sandbox.file(".Trash/folder/inner.txt")
+        let inner = TrashEmptier.Item(url: nested, bytes: 1, usedBy: [])
+        let results = emptier.empty([fake, inner], forceInUse: true, dryRun: false)
+        #expect(results.allSatisfy { $0.result == "saltata: non è nel Cestino" })
+        #expect(f.ops.removed.isEmpty)
     }
 }
