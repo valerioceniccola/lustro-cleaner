@@ -48,6 +48,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSPrincipalClass</key>            <string>NSApplication</string>
   <key>NSHighResolutionCapable</key>     <true/>
   <key>NSHumanReadableCopyright</key>    <string>Uso personale</string>
+  <key>NSAppleEventsUsageDescription</key> <string>Lustro chiede al Finder di svuotare il Cestino quando macOS protegge alcuni elementi, come i dati di altre app.</string>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -60,7 +61,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "→ Firmo con \"$IDENTITY\""
-codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
+codesign --force --options runtime --timestamp --entitlements Packaging/Lustro.entitlements --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 
 if [ "${1:-}" = "--install" ]; then

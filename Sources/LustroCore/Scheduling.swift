@@ -54,7 +54,7 @@ public enum NotificationPlanner {
         }
         if above.isEmpty && !settings.notifyOnlyAboveThreshold {
             out.append(Notice(id: "ok", title: "Tutto in ordine",
-                              body: "Puoi liberare circa \(ByteFormat.string(current.recoverableBytes)).", categoryID: nil))
+                              body: "Nessuna categoria sopra soglia.", categoryID: nil))
         }
 
         // Ogni nuovo residuo trovato.

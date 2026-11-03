@@ -126,7 +126,8 @@ public enum AppCacheRules {
 public struct AppCachesCategory: CleanupCategory {
     public let id = "appCaches"
     public let title = "Cache delle app"
-    public static let threshold: Int64 = 5 * GB.one
+    /// 15 GB: la cache di Spotify da sola è spesso piena, sotto questa soglia la categoria resta «in ordine».
+    public static let threshold: Int64 = 15 * GB.one
     public let rules: [AppCacheRule]
 
     public init(rules: [AppCacheRule] = AppCacheRules.all) { self.rules = rules }

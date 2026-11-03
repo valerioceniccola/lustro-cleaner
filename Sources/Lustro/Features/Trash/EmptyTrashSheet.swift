@@ -11,6 +11,7 @@ struct EmptyTrashSheet: View {
     @State private var forceInUse = false
     @State private var isEmptying = false
     @State private var results: [LogEntry]?
+    @State private var finderError: String?
 
     private var emptier: TrashEmptier { TrashEmptier() }
     private var dryRun: Bool { model.settings.dryRun }
@@ -125,11 +126,34 @@ struct EmptyTrashSheet: View {
                     Text("\((e.item as NSString).lastPathComponent): \(e.result)").font(.caption).foregroundStyle(.secondary)
                 }
             }
+            if !dryRun && skipped > 0 {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("macOS protegge alcuni elementi (dati di altre app, app dell'App Store): Lustro non li può eliminare, il Finder sì. La prima volta macOS ti chiede di permettere a Lustro di usare il Finder.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Button("Fai svuotare al Finder") { emptyWithFinder(results) }
+                        .disabled(isEmptying)
+                    if let finderError { Text(finderError).font(.caption).foregroundStyle(.orange) }
+                }
+                .padding(.top, 4)
+            }
             if !dryRun {
                 Text("Lo spazio torna libero subito o entro poco: macOS può tenerlo negli snapshot di Time Machine per circa 24 ore.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// Il Finder svuota tutto ciò che è rimasto; poi si registra cosa è sparito davvero.
+    private func emptyWithFinder(_ previous: [LogEntry]) {
+        let leftover = (items ?? []).filter { item in previous.contains { $0.item == item.url.path && !$0.isOK } }
+        isEmptying = true
+        finderError = TrashEmptier.emptyWithFinder()
+        let after = emptier.entriesAfterFinder(leftover)
+        try? model.log.append(after)
+        model.logChanged()
+        // Le righe rimaste vengono sostituite dall'esito del Finder.
+        results = previous.filter(\.isOK) + after
+        isEmptying = false
     }
 
     private func empty() {

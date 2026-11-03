@@ -99,12 +99,20 @@ public struct LeftoversCategory: CleanupCategory {
     ]
 
     /// Ultima modifica: la cartella stessa e ciò che ha dentro al primo livello.
-    static func lastModified(_ url: URL) -> Date? {
-        var dates = [FileStat.lstat(url.path)?.modificationDate].compactMap { $0 }
-        if let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) {
-            dates += names.prefix(200).compactMap { FileStat.lstat(url.appendingPathComponent($0).path)?.modificationDate }
+    /// Ultima modifica: la più recente tra la cartella e ciò che contiene, fino a cinque livelli (al massimo 3000 elementi):
+    /// nei Container i dati stanno in `Data/Library/…`.
+    /// Un'app che gira aggiorna i suoi file: è il miglior indizio di quando è stata usata l'ultima volta.
+    public static func lastModified(_ url: URL) -> Date? {
+        var latest = FileStat.lstat(url.path)?.modificationDate
+        guard let walker = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil) else { return latest }
+        var seen = 0
+        for case let child as URL in walker {
+            seen += 1
+            if seen > 3000 { break }
+            if walker.level >= 5 { walker.skipDescendants() }
+            if let d = FileStat.lstat(child.path)?.modificationDate, d > (latest ?? .distantPast) { latest = d }
         }
-        return dates.max()
+        return latest
     }
 
     public func scan(settings: ScanSettings) async throws -> CategoryResult {
@@ -119,6 +127,7 @@ public struct LeftoversCategory: CleanupCategory {
             CleanupItem(categoryID: id, title: s.plist.lastPathComponent, url: s.plist,
                         kind: s.plist.deletingLastPathComponent().lastPathComponent,
                         sizeBytes: FileStat.lstat(s.plist.path).map { $0.blocks * 512 } ?? 0,
+                        lastActivity: FileStat.lstat(s.plist.path)?.modificationDate,
                         safety: .probablyUnused, confidence: .sure,
                         action: .unloadAndTrash(plist: s.plist),
                         requiresAdmin: s.plist.path.hasPrefix("/Library/"),

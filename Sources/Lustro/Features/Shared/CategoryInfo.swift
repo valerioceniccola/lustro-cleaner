@@ -119,6 +119,25 @@ struct CategoryInfoLine: View {
     }
 }
 
+/// Da quando una voce è ferma. Per i residui la data esatta dell'ultima modifica, per verificare che sia roba vecchia.
+func activityText(_ item: CleanupItem) -> String? {
+    guard let date = item.lastActivity, let days = item.ageDays(now: Date()) else { return nil }
+    if item.categoryID == "leftovers" {
+        return "ultima modifica il \(date.formatted(date: .long, time: .omitted)) (\(durationAgo(days)))"
+    }
+    return "fermo da \(days) giorni"
+}
+
+private func durationAgo(_ days: Int) -> String {
+    switch days {
+    case 0: "oggi"
+    case 1: "ieri"
+    case ..<60: "\(days) giorni fa"
+    case ..<730: "\(days / 30) mesi fa"
+    default: "\(days / 365) anni fa"
+    }
+}
+
 /// Cosa succede a una voce: «→ Cestino», «→ npm cache clean --force»…
 func actionLabel(_ item: CleanupItem) -> String {
     switch item.action {

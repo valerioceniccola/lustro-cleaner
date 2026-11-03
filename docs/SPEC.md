@@ -169,7 +169,7 @@ Ogni app ha una regola dichiarativa, in `AppCacheRules`, con: bundle ID, percors
 
 - Il bundle ID di Claude va verificato sul Mac reale. Se una regola non trova l'app installata, la regola **non fa nulla**.
 - Nella v1 le regole stanno nel codice. Più avanti potranno essere spostate in un file JSON, per aggiungere app senza ricompilare.
-- **Soglia della categoria**: 5 GB.
+- **Soglia della categoria**: 15 GB.
 
 ### 4 · Residui di app — `probablyUnused`
 **Indice delle app installate** (`BundleIndex`): bundle ID raccolti da `/Applications`, `~/Applications`, `/System/Applications`, `/Applications/Utilities` (scansione ricorsiva dei `.app` e dei loro `.appex`), più `mdfind "kMDItemContentType == 'com.apple.application-bundle'"`, più i processi in esecuzione. Non bisogna affidarsi solo a Spotlight.

@@ -4,7 +4,7 @@ import Foundation
 public struct ScanReport: Codable, Sendable {
     /// Da aumentare quando cambiano le categorie o il formato: un'analisi salvata con un'altra versione
     /// viene scartata e rifatta, così l'app non mostra categorie che non esistono più.
-    public static let currentVersion = 3
+    public static let currentVersion = 4
 
     public var version = ScanReport.currentVersion
     public let date: Date

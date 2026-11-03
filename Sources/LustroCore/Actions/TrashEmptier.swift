@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -60,6 +61,28 @@ public struct TrashEmptier: Sendable {
                 let users = open.filter { $0.key == url.path || $0.key.hasPrefix(url.path + "/") }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
                 return Item(url: url, bytes: SizeCalculator.allocatedBytes(url) ?? 0, usedBy: users.sorted())
             }
+        }
+    }
+
+    /// Chiede al Finder di svuotare il Cestino. Serve per gli elementi che macOS protegge (dati di altre app,
+    /// app dell'App Store): il Finder può eliminarli, Lustro no. macOS chiede il permesso la prima volta.
+    /// Restituisce un messaggio d'errore, o `nil` se il Finder ha eseguito.
+    @MainActor public static func emptyWithFinder() -> String? {
+        var error: NSDictionary?
+        let script = NSAppleScript(source: "tell application \"Finder\" to empty trash")
+        guard script?.executeAndReturnError(&error) != nil else {
+            return (error?[NSAppleScript.errorMessage] as? String) ?? "il Finder non ha risposto"
+        }
+        return nil
+    }
+
+    /// Dopo il Finder: quali elementi non ci sono più, da registrare.
+    public func entriesAfterFinder(_ items: [Item]) -> [LogEntry] {
+        items.map { item in
+            let gone = FileStat.lstat(item.url.path) == nil
+            return LogEntry(category: "trash", item: item.url.path, action: "emptyTrash", bytes: gone ? item.bytes : 0,
+                            result: gone ? "ok" : "errore: ancora nel Cestino anche dopo il Finder", output: "svuotato dal Finder",
+                            dryRun: false)
         }
     }
 

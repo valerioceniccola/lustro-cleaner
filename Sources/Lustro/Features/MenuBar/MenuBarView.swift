@@ -52,8 +52,11 @@ struct MenuBarView: View {
             }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Puoi liberare circa").font(.caption).foregroundStyle(.secondary)
-                    Text(ByteFormat.string(model.report?.recoverableBytes ?? 0)).font(.title.bold().monospacedDigit())
+                    Text("Macintosh HD").font(.caption).foregroundStyle(.secondary)
+                    if let disk = model.report?.disk {
+                        Text("\(ByteFormat.string(disk.freeBytes)) liberi").font(.title.bold().monospacedDigit())
+                        Text("su \(ByteFormat.string(disk.totalBytes))").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
                 if model.isScanning {

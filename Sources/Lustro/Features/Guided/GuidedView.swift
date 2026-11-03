@@ -186,7 +186,7 @@ private struct SafetyStep: View {
                 Button("Annulla") { model.endGuided(rescan: false) }
                 Spacer()
                 Text(session.singleCategory == nil
-                     ? "Stimati circa \(ByteFormat.string(report.recoverableBytes)) in \(session.categorySteps.count) step"
+                     ? "\(session.categorySteps.count) step: in ognuno scegli tu cosa pulire"
                      : "Poi scegli le voci da pulire")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Inizia") { session.next() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
@@ -405,7 +405,9 @@ private struct GuidedRow: View {
                 if let status = statusText(availability) {
                     Text(status).font(.caption).foregroundStyle(statusColor(availability))
                 } else {
-                    let parts = (isProtected ? [] : [actionLabel(item)]) + [item.note].compactMap { $0 }
+                    let parts = (isProtected ? [] : [actionLabel(item)])
+                        + (item.categoryID == "leftovers" ? [activityText(item)].compactMap { $0 } : [])
+                        + [item.note].compactMap { $0 }
                         + (item.requiresAdmin ? ["macOS ti chiederà la password"] : [])
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
                 }

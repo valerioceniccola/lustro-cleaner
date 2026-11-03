@@ -79,27 +79,18 @@ struct OverviewView: View {
         }
     }
 
-    private func summary(_ report: ScanReport) -> some View {
-        HStack(alignment: .top, spacing: 32) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Puoi liberare circa").foregroundStyle(.secondary)
-                Text(ByteFormat.string(report.recoverableBytes))
-                    .font(.system(size: 44, weight: .bold).monospacedDigit())
-                Text("solo da cose che si ricreano o che non usi più")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            if let disk = report.disk {
-                DiskBar(disk: disk, recoverable: report.recoverableBytes)
-            }
+    /// Solo lo stato del disco: un totale «recuperabile» non avrebbe senso, perché molte cache servono.
+    @ViewBuilder private func summary(_ report: ScanReport) -> some View {
+        if let disk = report.disk {
+            DiskBar(disk: disk)
+                .padding(20)
+                .background(.background.secondary, in: .rect(cornerRadius: 14))
         }
-        .padding(20)
-        .background(.background.secondary, in: .rect(cornerRadius: 14))
     }
 }
 
 struct DiskBar: View {
     let disk: DiskInfo
-    let recoverable: Int64
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -111,19 +102,15 @@ struct DiskBar: View {
             }
             GeometryReader { geo in
                 let total = max(Double(disk.totalBytes), 1)
-                let rec = min(Double(recoverable), Double(disk.usedBytes))
-                let used = Double(disk.usedBytes) - rec
                 HStack(spacing: 2) {
-                    Rectangle().fill(.gray.opacity(0.6)).frame(width: geo.size.width * used / total)
-                    Rectangle().fill(.orange).frame(width: geo.size.width * rec / total)
+                    Rectangle().fill(.gray.opacity(0.6)).frame(width: geo.size.width * Double(disk.usedBytes) / total)
                     Rectangle().fill(.green.opacity(0.5))
                 }
                 .clipShape(.rect(cornerRadius: 5))
             }
             .frame(height: 14)
             HStack(spacing: 16) {
-                legend(.gray.opacity(0.6), "Usato")
-                legend(.orange, "Recuperabile · \(ByteFormat.string(recoverable))")
+                legend(.gray.opacity(0.6), "Usato · \(ByteFormat.string(disk.usedBytes))")
                 legend(.green.opacity(0.5), "Libero · \(ByteFormat.string(disk.freeBytes))")
             }
             .font(.caption)

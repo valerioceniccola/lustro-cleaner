@@ -105,7 +105,7 @@ struct SettingsView: View {
             Section {
                 ThresholdPicker(title: "Progetti dormienti", id: "dormantProjects", defaultGB: 5, settings: $model.settings)
                 ThresholdPicker(title: "Package manager", id: "packageManagers", defaultGB: 5, settings: $model.settings)
-                ThresholdPicker(title: "Cache delle app", id: "appCaches", defaultGB: 5, settings: $model.settings)
+                ThresholdPicker(title: "Cache delle app", id: "appCaches", defaultGB: 15, settings: $model.settings)
             } header: { Text("Soglie per categoria") } footer: {
                 Text("Sopra soglia la categoria diventa arancione; oltre il doppio, rossa.")
             }
@@ -181,7 +181,7 @@ private struct ThresholdPicker: View {
             get: { settings.thresholdsGB[id] ?? defaultGB },
             set: { settings.thresholdsGB[id] = $0 == defaultGB ? nil : $0 }
         )
-        let all = Array(Set([1, 2, 3, 5, 10, 20, 50, value.wrappedValue])).sorted()
+        let all = Array(Set([1, 2, 3, 5, 10, 15, 20, 30, 50, value.wrappedValue])).sorted()
         Picker(title, selection: value) {
             ForEach(all, id: \.self) { Text("\($0) GB").tag($0) }
         }

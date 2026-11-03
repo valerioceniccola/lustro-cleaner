@@ -158,7 +158,7 @@ struct ItemRow: View {
     private var subtitle: String? {
         var parts: [String] = []
         if !isProtected { parts.append(actionLabel(item)) }
-        if let age = item.ageDays(now: Date()) { parts.append("fermo da \(age) giorni") }
+        if let activity = activityText(item) { parts.append(activity) }
         if let note = item.note { parts.append(note) }
         if item.requiresAdmin { parts.append("macOS ti chiederà la password") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")

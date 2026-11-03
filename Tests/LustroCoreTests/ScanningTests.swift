@@ -529,3 +529,16 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(PackageManagersCategory.isAllowed(action: .officialCommand(["npm", "cache", "clean", "--force"]), url: Paths.inHome(".npm")))
     }
 }
+
+@Suite struct LeftoverDateTests {
+    @Test func lastModifiedLooksInsideTheFolder() throws {
+        let s = try Sandbox()
+        try s.file("Container/Data/Library/Preferences/x.plist", mtime: daysAgo(10))
+        try s.dir("Container/Data/Library/Preferences", mtime: daysAgo(500))
+        try s.dir("Container/Data/Library", mtime: daysAgo(500))
+        try s.dir("Container/Data", mtime: daysAgo(500))
+        try s.dir("Container", mtime: daysAgo(500))
+        let date = try #require(LeftoversCategory.lastModified(s.root.appendingPathComponent("Container")))
+        #expect(Int(Date().timeIntervalSince(date)) / 86400 == 10)
+    }
+}
