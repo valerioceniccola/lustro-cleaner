@@ -186,6 +186,6 @@ public struct AppCachesCategory: CleanupCategory {
 
         let summary = groups.filter { $0.totalBytes > 0 }.map(\.title).joined(separator: ", ")
         return CategoryResult(id: id, title: title, summary: summary.isEmpty ? "Nessuna cache rilevante" : summary,
-                              groups: groups, notes: notes, threshold: Self.threshold)
+                              groups: groups, notes: notes, threshold: settings.threshold(id, default: Self.threshold))
     }
 }

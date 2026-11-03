@@ -342,3 +342,59 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(report.categories.map(\.summary) == ["nuovo", "b"])
     }
 }
+
+@Suite struct GuidedCoreTests {
+    @Test func logAppendsAndReadsNewestFirst() throws {
+        let s = try Sandbox()
+        let log = ActionLog(url: s.root.appendingPathComponent("Lustro/log.jsonl"))
+        try log.append([LogEntry(category: "a", item: "~/x", action: "moveToTrash", bytes: 10, result: "ok", dryRun: true)])
+        try log.append([LogEntry(category: "b", item: "~/y", action: "officialCommand", bytes: 20, result: "ok",
+                                 command: "pnpm store prune", dryRun: true)])
+        let entries = log.read()
+        #expect(entries.map(\.category) == ["b", "a"])
+        #expect(entries.filter { !$0.dryRun }.isEmpty)
+        // Formato del §5.6: una riga JSON per azione, con dryRun.
+        let text = try String(contentsOf: log.url, encoding: .utf8)
+        #expect(text.split(separator: "\n").count == 2)
+        #expect(text.contains(#""dryRun":true"#))
+        #expect(text.contains(#""action":"moveToTrash""#))
+    }
+
+    @Test func backupRule() {
+        let now = Date()
+        let recent = TimeMachineStatus(latestBackup: now.addingTimeInterval(-86400), snapshots: [])
+        let old = TimeMachineStatus(latestBackup: now.addingTimeInterval(-10 * 86400), snapshots: [])
+        let none = TimeMachineStatus(latestBackup: nil, snapshots: [])
+        #expect(BackupStatus.check(recent, maxAgeDays: 3, now: now).allowsNonRegenerable)
+        #expect(!BackupStatus.check(old, maxAgeDays: 3, now: now).allowsNonRegenerable)
+        #expect(BackupStatus.check(none, maxAgeDays: 3, now: now) == .unknown)
+    }
+
+    @Test func settingsSurviveMissingFieldsAndRoundTrip() throws {
+        let old = Data(#"{"dormantDays": 90}"#.utf8)
+        let decoded = try JSONDecoder().decode(ScanSettings.self, from: old)
+        #expect(decoded.dormantDays == 90)
+        #expect(decoded.requiredBackupDays == 3)
+        #expect(decoded.dryRun)
+
+        let defaults = UserDefaults(suiteName: "lustro-tests-\(UUID().uuidString)")!
+        var s = ScanSettings()
+        s.thresholdsGB["appCaches"] = 8
+        s.save(to: defaults)
+        let loaded = ScanSettings.load(from: defaults)
+        #expect(loaded == s)
+        #expect(loaded.threshold("appCaches", default: 5 * GB.one) == 8 * GB.one)
+        #expect(loaded.threshold("dormantProjects", default: 5 * GB.one) == 5 * GB.one)
+    }
+
+    @Test func manualCheckSeesRemovedItems() throws {
+        let s = try Sandbox()
+        let dir = try s.dir("p/node_modules")
+        let item = CleanupItem(categoryID: "x", title: "p", url: dir, kind: "node_modules", sizeBytes: 1,
+                               safety: .regenerable, action: .moveToTrash)
+        #expect(ManualCheck.status(item) == .present)
+        try s.fm.removeItem(at: dir)
+        #expect(ManualCheck.status(item) == .removed)
+        #expect(item.key == dir.path)
+    }
+}

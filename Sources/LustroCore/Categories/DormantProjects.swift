@@ -58,6 +58,6 @@ public struct DormantProjectsCategory: CleanupCategory {
             : "\(items.count) cartelle ferme da oltre \(settings.dormantDays) giorni"
         return CategoryResult(id: id, title: title, summary: summary,
                               groups: [ItemGroup(id: id, title: title, items: items)],
-                              notes: notes, threshold: Self.threshold)
+                              notes: notes, threshold: settings.threshold(id, default: Self.threshold))
     }
 }

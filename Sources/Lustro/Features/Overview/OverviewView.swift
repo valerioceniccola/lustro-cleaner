@@ -26,7 +26,7 @@ struct OverviewView: View {
                     .background(.orange.opacity(0.1), in: .rect(cornerRadius: 10))
                 }
 
-                Label("Solo analisi. In questa versione Lustro misura e basta: non sposta né cancella nulla.",
+                Label("Modalità prova attiva. Lustro ti mostra cosa farebbe, senza spostare né cancellare nulla.",
                       systemImage: "eye")
                     .font(.callout)
                     .padding(12)
@@ -64,6 +64,15 @@ struct OverviewView: View {
                 }
             }
             Spacer()
+            Button {
+                if model.guided == nil { model.startGuided() }
+                selection = .guided
+            } label: {
+                Label(model.guided == nil ? "Avvia pulizia guidata" : "Riprendi pulizia guidata", systemImage: "wand.and.sparkles")
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(model.report == nil || model.isScanning)
         }
     }
 

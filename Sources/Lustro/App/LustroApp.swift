@@ -13,7 +13,16 @@ struct LustroApp: App {
                 .environment(model)
                 .environment(\.locale, Locale(identifier: "it_IT"))
                 .frame(minWidth: 900, minHeight: 600)
+                .background(WindowFrameAutosave(name: "LustroMainWindow"))
                 .task { await model.loadOrScan() }
+        }
+        .defaultSize(width: 1100, height: 760)
+
+        Settings {
+            SettingsView()
+                .environment(model)
+                .environment(\.locale, Locale(identifier: "it_IT"))
+                .frame(width: 620, height: 640)
         }
         .commands {
             CommandGroup(after: .newItem) {
@@ -39,7 +48,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 final class AppModel {
     var report: ScanReport?
     var progress: String?
-    var settings = ScanSettings()
+    var settings = ScanSettings.load() {
+        didSet { if settings != oldValue { settings.save() } }
+    }
+    var guided: GuidedSession?
+    let log = ActionLog.standard
+    /// Cambia a ogni scrittura nel registro, così la sua vista si ricarica.
+    private(set) var logVersion = 0
+
+    func logChanged() { logVersion += 1 }
+
+    var backupStatus: BackupStatus {
+        report.map { BackupStatus.check($0.timeMachine, maxAgeDays: settings.requiredBackupDays) } ?? .unknown
+    }
+
+    func startGuided() {
+        guard let report else { return }
+        guided = GuidedSession(report: report)
+    }
     /// Senza questo permesso alcune voci risultano "non leggibile". Si ricontrolla quando l'app torna in primo piano.
     var hasFullDiskAccess = Permissions.hasFullDiskAccess
     /// Le sezioni in analisi in questo momento: la loro vista mostra il caricamento.
@@ -83,20 +109,21 @@ final class AppModel {
         progress = "Analisi in corso… \(done) di \(total)"
     }
 
-    /// Rianalizza solo una sezione: una categoria o Time Machine. Senza un'analisi completa alle spalle, fa tutto.
+    /// Rianalizza solo una sezione: una categoria o Time Machine. Dalle altre sezioni, o senza un'analisi alle spalle, fa tutto.
     func scan(section: SidebarItem) async {
         guard !isScanning else { return }
-        guard report != nil, section != .overview else { return await scan() }
-        loading = [section]
+        guard report != nil else { return await scan() }
         switch section {
         case .category(let id):
+            loading = [section]
             progress = "Analizzo \(report?.category(id)?.title ?? "la categoria")…"
             if let result = await Scanner.scan(categoryID: id, settings: settings) { report?.replace(result) }
         case .timeMachine:
+            loading = [section]
             progress = "Leggo Time Machine…"
             report?.timeMachine = await Task.detached { TimeMachineStatus.read() }.value
-        case .overview:
-            break
+        default:
+            return await scan()
         }
         report?.disk = DiskInfo.root()
         if let report { try? Scanner.save(report) }
@@ -132,4 +159,22 @@ extension View {
     func loading(_ isLoading: Bool, label: String? = "Analisi in corso…") -> some View {
         modifier(LoadingOverlay(isLoading: isLoading, label: label))
     }
+}
+
+/// Ricorda posizione e dimensioni della finestra tra un avvio e l'altro.
+struct WindowFrameAutosave: NSViewRepresentable {
+    let name: String
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async {
+            guard let window = view.window else { return }
+            // Imposta il nome e, se c'è un riquadro salvato, lo applica subito.
+            window.setFrameUsingName(name)
+            window.setFrameAutosaveName(name)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
 }

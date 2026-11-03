@@ -21,6 +21,26 @@ public enum CleanupAction: Codable, Sendable, Hashable {
         if case .officialCommand(let args) = self { return args.joined(separator: " ") }
         return nil
     }
+
+    /// Il nome dell'azione nel registro (§5.6).
+    public var logName: String {
+        switch self {
+        case .moveToTrash: "moveToTrash"
+        case .emptyFolderContents: "emptyFolderContents"
+        case .officialCommand: "officialCommand"
+        case .unloadAndTrash: "unloadAndTrash"
+        case .reportOnly: "reportOnly"
+        case .openSettings: "openSettings"
+        }
+    }
+
+    /// Le azioni che mettono qualcosa nel Cestino (le altre svuotano cache o lanciano comandi).
+    public var goesToTrash: Bool {
+        switch self {
+        case .moveToTrash, .unloadAndTrash: true
+        default: false
+        }
+    }
 }
 
 /// Dati per la riconvalida prima di agire (§5.3). In M1 viene solo registrato.
@@ -97,6 +117,9 @@ public struct CleanupItem: Identifiable, Codable, Sendable {
         self.fingerprint = .of(url)
     }
 
+    /// Identità stabile tra un'analisi e l'altra (l'`id` cambia a ogni analisi): serve per le selezioni.
+    public var key: String { url?.path ?? "\(categoryID):\(kind):\(title)" }
+
     /// Giorni dall'ultima attività, arrotondati per difetto come nello script.
     public func ageDays(now: Date) -> Int? {
         lastActivity.map { Int(now.timeIntervalSince($0)) / 86400 }
@@ -171,7 +194,7 @@ public struct CategoryResult: Identifiable, Codable, Sendable {
     }
 }
 
-public struct ScanSettings: Codable, Sendable {
+public struct ScanSettings: Codable, Sendable, Equatable {
     public var projectRoots: [URL]
     public var dormantDays: Int
     public var preselectDays: Int
@@ -179,6 +202,12 @@ public struct ScanSettings: Codable, Sendable {
     public var downloadDays: Int
     public var unusedAppDays: Int
     public var excludedPaths: [URL]
+    /// Backup di Time Machine richiesto prima di agire su voci non ricreabili (§1.7).
+    public var requiredBackupDays: Int
+    /// Modalità prova (§1.8). In M2 è sempre attiva: non esistono ancora azioni reali.
+    public var dryRun: Bool
+    /// Soglie in GB scelte dall'utente, per ID di categoria. Senza voce vale quella predefinita.
+    public var thresholdsGB: [String: Int]
 
     public init(
         projectRoots: [URL] = [Paths.home.appendingPathComponent("Developer")],
@@ -187,7 +216,10 @@ public struct ScanSettings: Codable, Sendable {
         bigFileDays: Int = 180,
         downloadDays: Int = 90,
         unusedAppDays: Int = 180,
-        excludedPaths: [URL] = []
+        excludedPaths: [URL] = [],
+        requiredBackupDays: Int = 3,
+        dryRun: Bool = true,
+        thresholdsGB: [String: Int] = [:]
     ) {
         self.projectRoots = projectRoots
         self.dormantDays = dormantDays
@@ -196,6 +228,41 @@ public struct ScanSettings: Codable, Sendable {
         self.downloadDays = downloadDays
         self.unusedAppDays = unusedAppDays
         self.excludedPaths = excludedPaths
+        self.requiredBackupDays = requiredBackupDays
+        self.dryRun = dryRun
+        self.thresholdsGB = thresholdsGB
+    }
+
+    /// Ogni campo mancante prende il valore predefinito, così le impostazioni salvate sopravvivono agli aggiornamenti.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = ScanSettings()
+        projectRoots = try c.decodeIfPresent([URL].self, forKey: .projectRoots) ?? d.projectRoots
+        dormantDays = try c.decodeIfPresent(Int.self, forKey: .dormantDays) ?? d.dormantDays
+        preselectDays = try c.decodeIfPresent(Int.self, forKey: .preselectDays) ?? d.preselectDays
+        bigFileDays = try c.decodeIfPresent(Int.self, forKey: .bigFileDays) ?? d.bigFileDays
+        downloadDays = try c.decodeIfPresent(Int.self, forKey: .downloadDays) ?? d.downloadDays
+        unusedAppDays = try c.decodeIfPresent(Int.self, forKey: .unusedAppDays) ?? d.unusedAppDays
+        excludedPaths = try c.decodeIfPresent([URL].self, forKey: .excludedPaths) ?? d.excludedPaths
+        requiredBackupDays = try c.decodeIfPresent(Int.self, forKey: .requiredBackupDays) ?? d.requiredBackupDays
+        dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? d.dryRun
+        thresholdsGB = try c.decodeIfPresent([String: Int].self, forKey: .thresholdsGB) ?? d.thresholdsGB
+    }
+
+    public func threshold(_ categoryID: String, default value: Int64) -> Int64 {
+        thresholdsGB[categoryID].map { Int64($0) * GB.one } ?? value
+    }
+
+    static let defaultsKey = "scanSettings"
+
+    public static func load(from defaults: UserDefaults = .standard) -> ScanSettings {
+        guard let data = defaults.data(forKey: defaultsKey),
+              let settings = try? JSONDecoder().decode(ScanSettings.self, from: data) else { return ScanSettings() }
+        return settings
+    }
+
+    public func save(to defaults: UserDefaults = .standard) {
+        if let data = try? JSONEncoder().encode(self) { defaults.set(data, forKey: Self.defaultsKey) }
     }
 }
 

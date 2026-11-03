@@ -76,6 +76,6 @@ public struct PackageManagersCategory: CleanupCategory {
         let summary = names.isEmpty ? "Cache vuote" : NSOrderedSet(array: names).array.map { "\($0)" }.joined(separator: ", ")
         return CategoryResult(id: id, title: title, summary: summary,
                               groups: [ItemGroup(id: id, title: title, items: items)],
-                              notes: notes, threshold: Self.threshold)
+                              notes: notes, threshold: settings.threshold(id, default: Self.threshold))
     }
 }

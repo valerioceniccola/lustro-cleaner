@@ -4,8 +4,11 @@ import SwiftUI
 
 enum SidebarItem: Hashable {
     case overview
+    case guided
     case category(String)
     case timeMachine
+    case log
+    case settings
 }
 
 struct ContentView: View {
@@ -16,6 +19,7 @@ struct ContentView: View {
         NavigationSplitView {
             List(selection: $selection) {
                 Label("Panoramica", systemImage: "gauge.with.dots.needle.33percent").tag(SidebarItem.overview)
+                Label("Pulizia guidata", systemImage: "wand.and.sparkles").tag(SidebarItem.guided)
 
                 Section("Categorie") {
                     ForEach(model.report?.categories ?? []) { c in
@@ -41,6 +45,8 @@ struct ContentView: View {
                         if model.isLoading(.timeMachine) { ProgressView().controlSize(.mini) }
                     }
                     .tag(SidebarItem.timeMachine)
+                    Label("Registro", systemImage: "list.bullet.rectangle").tag(SidebarItem.log)
+                    Label("Impostazioni", systemImage: "gearshape").tag(SidebarItem.settings)
                 }
             }
             .navigationSplitViewColumnWidth(min: 220, ideal: 250)
@@ -53,6 +59,12 @@ struct ContentView: View {
                     }
                 case .timeMachine:
                     TimeMachineView().loading(model.isLoading(.timeMachine), label: "Leggo Time Machine…")
+                case .guided:
+                    GuidedView(selection: $selection)
+                case .log:
+                    LogView()
+                case .settings:
+                    SettingsView()
                 default:
                     OverviewView(selection: $selection)
                 }
@@ -65,7 +77,9 @@ struct ContentView: View {
             }
             .toolbar {
                 ToolbarItem {
-                    if model.isScanning {
+                    if [.guided, .log, .settings].contains(selection) && !model.isScanning {
+                        EmptyView()
+                    } else if model.isScanning {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
                             Text(model.progress ?? "Analisi in corso…").font(.callout).foregroundStyle(.secondary)
@@ -91,6 +105,7 @@ extension ContentView {
         case .overview: "Analizza tutto"
         case .timeMachine: "Aggiorna"
         case .category: "Analizza di nuovo"
+        default: "Analizza tutto"
         }
     }
 }
