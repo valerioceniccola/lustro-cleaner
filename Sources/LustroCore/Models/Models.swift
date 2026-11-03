@@ -177,6 +177,17 @@ public struct CategoryResult: Identifiable, Codable, Sendable {
     public var items: [CleanupItem] { groups.flatMap(\.items) }
     public var totalBytes: Int64 { groups.reduce(0) { $0 + $1.totalBytes } }
 
+    /// Lo stesso risultato senza una voce (es. dopo «Tieni»).
+    public func removing(key: String) -> CategoryResult {
+        CategoryResult(id: id, title: title, summary: summary,
+                       groups: groups.map { g in
+                           var g = g
+                           g.items.removeAll { $0.key == key }
+                           return g
+                       },
+                       notes: notes, threshold: threshold, informational: informational, scannedAt: scannedAt)
+    }
+
     /// Il peso da mostrare: per le categorie informative è la somma di tutte le voci.
     public var displayBytes: Int64 { informational ? items.reduce(0) { $0 + $1.sizeBytes } : totalBytes }
 
@@ -208,6 +219,8 @@ public struct ScanSettings: Codable, Sendable, Equatable {
     public var dryRun: Bool
     /// Soglie in GB scelte dall'utente, per ID di categoria. Senza voce vale quella predefinita.
     public var thresholdsGB: [String: Int]
+    /// Voci segnate «Tieni»: non vengono più proposte (§4.4).
+    public var keptPaths: [String]
 
     public init(
         projectRoots: [URL] = [Paths.home.appendingPathComponent("Developer")],
@@ -219,7 +232,8 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         excludedPaths: [URL] = [],
         requiredBackupDays: Int = 3,
         dryRun: Bool = true,
-        thresholdsGB: [String: Int] = [:]
+        thresholdsGB: [String: Int] = [:],
+        keptPaths: [String] = []
     ) {
         self.projectRoots = projectRoots
         self.dormantDays = dormantDays
@@ -231,6 +245,7 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         self.requiredBackupDays = requiredBackupDays
         self.dryRun = dryRun
         self.thresholdsGB = thresholdsGB
+        self.keptPaths = keptPaths
     }
 
     /// Ogni campo mancante prende il valore predefinito, così le impostazioni salvate sopravvivono agli aggiornamenti.
@@ -247,6 +262,7 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         requiredBackupDays = try c.decodeIfPresent(Int.self, forKey: .requiredBackupDays) ?? d.requiredBackupDays
         dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? d.dryRun
         thresholdsGB = try c.decodeIfPresent([String: Int].self, forKey: .thresholdsGB) ?? d.thresholdsGB
+        keptPaths = try c.decodeIfPresent([String].self, forKey: .keptPaths) ?? d.keptPaths
     }
 
     public func threshold(_ categoryID: String, default value: Int64) -> Int64 {

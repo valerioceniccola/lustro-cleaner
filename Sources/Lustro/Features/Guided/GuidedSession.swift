@@ -23,8 +23,6 @@ enum Availability: Equatable {
     case removedByUser
     /// Già fatta in questa sessione.
     case done
-    /// Non ricreabile: per ora Lustro la tocca solo in prova (arriva con M4).
-    case notYet
 }
 
 struct StepOutcome {
@@ -74,7 +72,6 @@ final class GuidedSession {
         if doneKeys.contains(item.key) { return .done }
         if manual[item.categoryID]?.contains(where: { $0.key == item.key }) == true { return .removedByUser }
         if isProtected || item.action == .reportOnly || item.excludedFromTotal { return .reportOnly }
-        if !dryRun && item.safety != .regenerable { return .notYet }
         if item.safety != .regenerable && !backup.allowsNonRegenerable { return .needsBackup }
         if item.safety == .userOwned { return .oneAtATime }
         if let bundleID = item.requiresClosedApp, runningBundleIDs.contains(bundleID) {
@@ -96,10 +93,11 @@ final class GuidedSession {
 
     /// Esegue le azioni, una voce alla volta. Ogni voce viene ricontrollata subito prima (§5.3);
     /// in prova si fanno gli stessi controlli ma niente tocca il disco. Ogni esito va subito nel registro.
-    func run(_ items: [CleanupItem], in category: CategoryResult, settings: ScanSettings, log: ActionLog) async {
+    func run(_ items: [CleanupItem], in category: CategoryResult, settings: ScanSettings, backup: BackupStatus, log: ActionLog) async {
         guard !isWorking, !items.isEmpty else { return }
         isWorking = true
-        let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: dryRun) { bundleID in
+        let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: dryRun,
+                                              backupOK: backup.allowsNonRegenerable) { bundleID in
             !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
         }
         var entries: [LogEntry] = []

@@ -406,3 +406,15 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(results.allSatisfy { ["leggibile", "non esiste"].contains($0.result) || $0.result.hasPrefix("errore") })
     }
 }
+
+@Suite struct LogClearTests {
+    @Test func clearEmptiesOnlyTheLog() throws {
+        let s = try Sandbox()
+        let log = ActionLog(url: s.root.appendingPathComponent("log.jsonl"))
+        try log.append([LogEntry(category: "a", item: "x", action: "moveToTrash", bytes: 1, result: "ok", dryRun: true)])
+        try log.clear()
+        #expect(log.read().isEmpty)
+        try log.append([LogEntry(category: "b", item: "y", action: "moveToTrash", bytes: 1, result: "ok", dryRun: true)])
+        #expect(log.read().map(\.category) == ["b"])
+    }
+}

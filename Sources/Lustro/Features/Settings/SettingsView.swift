@@ -80,6 +80,20 @@ struct SettingsView: View {
             } header: { Text("Cartelle") }
 
             Section {
+                if model.settings.keptPaths.isEmpty {
+                    Text("Nessuna. Usa «Tieni» su un residuo per non vederlo più proposto.").foregroundStyle(.secondary)
+                }
+                ForEach(model.settings.keptPaths, id: \.self) { path in
+                    HStack {
+                        Text(Paths.short(path)).font(.callout.monospaced()).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Proponi di nuovo") { model.settings.keptPaths.removeAll { $0 == path } }
+                            .controlSize(.small)
+                    }
+                }
+            } header: { Text("Voci tenute") } footer: { Text("Valgono dalla prossima analisi.") }
+
+            Section {
                 Button("Ripristina le impostazioni predefinite") { model.settings = ScanSettings() }
             }
         }

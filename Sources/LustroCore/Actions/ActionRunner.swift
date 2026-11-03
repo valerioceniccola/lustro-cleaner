@@ -3,28 +3,32 @@ import Foundation
 /// Esegue l'azione di una voce dopo averla ricontrollata, e restituisce la riga per il registro.
 ///
 /// Regole fisse (§1):
-/// - in M3 si agisce davvero solo sulle voci `regenerable`; le altre restano solo in prova;
+/// - le voci non `regenerable` (residui, file tuoi) si toccano solo con un backup di Time Machine recente (§1.7);
 /// - niente si elimina direttamente: si sposta nel Cestino, oppure si lancia il comando ufficiale;
 /// - in modalità prova si fanno tutti i controlli ma nessuna operazione sul disco.
 public struct ActionRunner: Sendable {
     public let revalidator: Revalidator
     public let ops: any FileOperations
     public let dryRun: Bool
+    /// C'è un backup recente: si possono toccare anche le voci che non si ricreano.
+    public let backupAllowsNonRegenerable: Bool
 
-    public init(revalidator: Revalidator, ops: any FileOperations = SystemFileOperations(), dryRun: Bool) {
+    public init(revalidator: Revalidator, ops: any FileOperations = SystemFileOperations(), dryRun: Bool,
+                backupAllowsNonRegenerable: Bool = false) {
         self.revalidator = revalidator
         self.ops = ops
         self.dryRun = dryRun
+        self.backupAllowsNonRegenerable = backupAllowsNonRegenerable
     }
 
     /// Prepara un esecutore per una categoria, con le sue radici consentite e le impostazioni correnti.
-    public static func forCategory(_ categoryID: String, settings: ScanSettings, dryRun: Bool,
+    public static func forCategory(_ categoryID: String, settings: ScanSettings, dryRun: Bool, backupOK: Bool = false,
                                    isAppRunning: @escaping @Sendable (String) -> Bool,
                                    ops: any FileOperations = SystemFileOperations()) -> ActionRunner {
         let roots = Scanner.categories(settings: settings).first { $0.id == categoryID }?.allowedRoots ?? []
         let guardian = SafetyGuard(policy: PathPolicy(excluded: settings.excludedPaths), roots: roots)
         return ActionRunner(revalidator: Revalidator(guardian: guardian, settings: settings, isAppRunning: isAppRunning),
-                            ops: ops, dryRun: dryRun)
+                            ops: ops, dryRun: dryRun, backupAllowsNonRegenerable: backupOK)
     }
 
     public func execute(_ item: CleanupItem) -> LogEntry {
@@ -34,11 +38,11 @@ public struct ActionRunner: Sendable {
                      output: output, dryRun: dryRun)
         }
 
-        if !dryRun && item.safety != .regenerable {
-            return entry("saltata: per ora Lustro agisce solo su ciò che si ricrea")
+        if !dryRun && item.safety != .regenerable && !backupAllowsNonRegenerable {
+            return entry("saltata: serve un backup di Time Machine recente")
         }
         switch item.action {
-        case .reportOnly, .openSettings, .unloadAndTrash:
+        case .reportOnly, .openSettings:
             return entry("saltata: azione non disponibile in questa versione")
         default: break
         }
@@ -63,6 +67,18 @@ public struct ActionRunner: Sendable {
 
         case .officialCommand(let args):
             return runCommand(args, item: item, before: current, entry: entry)
+
+        case .unloadAndTrash(let plist):
+            do {
+                // In /Library servono i permessi di amministratore; i LaunchAgent dell'utente no.
+                if plist.path.hasPrefix("/Library/") {
+                    return entry("ok", bytes: current, trashURL: try ops.adminUnloadAndTrash(plist))
+                }
+                ops.bootoutUserAgent(plist)
+                return entry("ok", bytes: current, trashURL: try ops.trash(plist))
+            } catch {
+                return entry("errore: \(error.localizedDescription)")
+            }
 
         default:
             return entry("saltata: azione non disponibile in questa versione")

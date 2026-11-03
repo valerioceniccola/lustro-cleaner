@@ -1,9 +1,9 @@
 import Foundation
 
-/// 5 · Residui di app — `probablyUnused`.
+/// 4 · Residui di app — `probablyUnused`.
 ///
-/// In M1 copre ciò che controlla lo script: LaunchAgents/LaunchDaemons orfani e Container di app non trovate da Spotlight.
-/// `BundleIndex`, Group Containers, Preferences e gli altri controlli del §4.5 arrivano in M4.
+/// Confronta i file in Libreria con le app installate (`BundleIndex`, §4.4). Le funzioni `orphanServices` e
+/// `orphanContainers` restano anche nella versione dello script (Spotlight), per il confronto in `lustro-report`.
 public struct LeftoversCategory: CleanupCategory {
     public let id = "leftovers"
     public let title = "Residui di app"
@@ -16,7 +16,22 @@ public struct LeftoversCategory: CleanupCategory {
     }
     public static var containers: URL { Paths.inHome("Library/Containers") }
 
-    public var allowedRoots: [URL] { Self.launchDirs + [Self.containers] }
+    public var allowedRoots: [URL] { Self.launchDirs + Self.libraryFolders.map(\.url) }
+
+    /// Le cartelle della Libreria da confrontare con le app installate.
+    public static var libraryFolders: [(id: String, title: String, url: URL)] {
+        [("containers", "Container", Paths.inHome("Library/Containers")),
+         ("groupContainers", "Group Containers", Paths.inHome("Library/Group Containers")),
+         ("preferences", "Preferenze", Paths.inHome("Library/Preferences")),
+         ("savedState", "Stato salvato delle finestre", Paths.inHome("Library/Saved Application State")),
+         ("httpStorages", "Dati di rete", Paths.inHome("Library/HTTPStorages")),
+         ("webkit", "Dati web", Paths.inHome("Library/WebKit")),
+         ("caches", "Cache", Paths.inHome("Library/Caches")),
+         ("appSupport", "Application Support", Paths.inHome("Library/Application Support"))]
+    }
+
+    /// Qualcosa toccato da meno di così probabilmente è ancora usato: non si propone (vale per tutto tranne i servizi).
+    public static let recentDays = 30
 
     public struct OrphanService: Sendable {
         public let plist: URL
@@ -54,10 +69,53 @@ public struct LeftoversCategory: CleanupCategory {
         }
     }
 
-    public func scan(settings: ScanSettings) async throws -> CategoryResult {
-        var notes: [String] = []
+    /// Ciò che gestiscono già altre categorie (cache dei package manager, regole delle app): qui non si ripete.
+    static var ownedElsewhere: Set<String> {
+        let tools = PackageManagersCategory.tools.flatMap(\.paths).map(\.path)
+        let rules = AppCacheRules.all.flatMap { rule -> [String] in
+            let (clean, protected) = rule.resolve(nil)
+            return (clean + protected).map(\.url.path)
+        }
+        return Set(tools + rules)
+    }
 
-        let services = Self.orphanServices().map { s in
+    /// Nomi in stile bundle ID (`com.azienda.app`): almeno tre parti.
+    static func looksLikeBundleID(_ name: String) -> Bool {
+        name.wholeMatch(of: /[A-Za-z0-9-]+\.[A-Za-z0-9-]+\.[A-Za-z0-9.\-_ ]+/) != nil
+    }
+
+    static func isApple(_ name: String) -> Bool {
+        let lower = name.lowercased()
+        return lower.hasPrefix("com.apple.") || lower.hasPrefix("group.com.apple.") || lower.contains(".com.apple.")
+            || lower.hasPrefix("apple") || appleNames.contains(lower)
+    }
+
+    /// Cartelle di Application Support create da macOS con un nome semplice.
+    static let appleNames: Set<String> = [
+        "addressbook", "callhistorydb", "callhistorytransactions", "clouddocs", "crashreporter", "diskimages",
+        "dock", "facetime", "fileprovider", "icdd", "icloud", "knowledge", "mobilesync", "networkserviceproxy",
+        "quick look", "syncservices", "animoji", "accounts", "familycircle", "identityservicesd", "caches",
+        "com.apple.sharedfilelist", "homeenergyd", "locationaccessstored", "videoconference", "ubiquity",
+    ]
+
+    /// Ultima modifica: la cartella stessa e ciò che ha dentro al primo livello.
+    static func lastModified(_ url: URL) -> Date? {
+        var dates = [FileStat.lstat(url.path)?.modificationDate].compactMap { $0 }
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: url.path) {
+            dates += names.prefix(200).compactMap { FileStat.lstat(url.appendingPathComponent($0).path)?.modificationDate }
+        }
+        return dates.max()
+    }
+
+    public func scan(settings: ScanSettings) async throws -> CategoryResult {
+        let now = Date()
+        var notes: [String] = []
+        let kept = Set(settings.keptPaths)
+        let policy = PathPolicy(excluded: settings.excludedPaths)
+        let index = await Task.detached { BundleIndex.build() }.value
+        let owned = Self.ownedElsewhere
+
+        let services = Self.orphanServices().filter { !kept.contains($0.plist.path) }.map { s in
             CleanupItem(categoryID: id, title: s.plist.lastPathComponent, url: s.plist,
                         kind: s.plist.deletingLastPathComponent().lastPathComponent,
                         sizeBytes: FileStat.lstat(s.plist.path).map { $0.blocks * 512 } ?? 0,
@@ -66,31 +124,70 @@ public struct LeftoversCategory: CleanupCategory {
                         requiresAdmin: s.plist.path.hasPrefix("/Library/"),
                         note: "manca \(s.missingProgram)")
         }
+        var groups = [ItemGroup(id: "services", title: "LaunchAgents e LaunchDaemons orfani", items: services)]
 
-        var containerItems: [CleanupItem] = []
-        if let orphans = Self.orphanContainers() {
-            let sizes = await SizeCalculator.allocatedBytes(orphans.map(\.url))
-            for (c, size) in zip(orphans, sizes) {
-                guard let size, size >= Self.minimumBytes else { continue }
-                containerItems.append(CleanupItem(categoryID: id, title: c.id, url: c.url, kind: "Container",
-                                                  sizeBytes: size, safety: .probablyUnused, confidence: .sure,
-                                                  action: .moveToTrash, note: "nessuna app con questo ID"))
+        for folder in Self.libraryFolders {
+            guard let names = try? FileManager.default.contentsOfDirectory(atPath: folder.url.path) else {
+                if FileManager.default.fileExists(atPath: folder.url.path) { notes.append("\(folder.title) non leggibili: serve l'Accesso completo al disco.") }
+                continue
             }
-        } else {
-            notes.append("Container non leggibili: serve l'Accesso completo al disco.")
+            // Candidati: nome, URL, se il confronto è sicuro.
+            var candidates: [(name: String, url: URL, confidence: Confidence)] = []
+            for name in names.sorted() where !name.hasPrefix(".") {
+                let url = folder.url.appendingPathComponent(name)
+                if kept.contains(url.path) || owned.contains(url.path) || policy.isExcluded(url) || Self.isApple(name) { continue }
+                switch folder.id {
+                case "containers":
+                    if name.wholeMatch(of: /[0-9A-Fa-f-]{36}/) != nil || index.knows(bundleID: name) { continue }
+                    candidates.append((name, url, index.knowsVendor(of: name) ? .uncertain : .sure))
+                case "groupContainers":
+                    if index.knows(groupContainer: name) { continue }
+                    candidates.append((name, url, .uncertain))
+                case "preferences":
+                    guard name.hasSuffix(".plist") else { continue }
+                    let bid = String(name.dropLast(6))
+                    guard Self.looksLikeBundleID(bid), !index.knows(bundleID: bid), !index.knowsVendor(of: bid) else { continue }
+                    candidates.append((bid, url, .uncertain))
+                case "savedState":
+                    guard name.hasSuffix(".savedState") else { continue }
+                    let bid = String(name.dropLast(11))
+                    guard !index.knows(bundleID: bid), !index.knowsVendor(of: bid) else { continue }
+                    candidates.append((bid, url, .uncertain))
+                case "appSupport":
+                    if Self.looksLikeBundleID(name) ? index.knows(bundleID: name) || index.knowsVendor(of: name) : index.knows(name: name) { continue }
+                    candidates.append((name, url, .uncertain))
+                default:   // httpStorages, webkit, caches: per bundle ID
+                    let bid = name.hasSuffix(".binarycookies") ? String(name.dropLast(14)) : name
+                    // Fuori dai Container basta un'app dello stesso sviluppatore per non proporla: potrebbe essere un suo componente.
+                    guard Self.looksLikeBundleID(bid), !index.knows(bundleID: bid), !index.knowsVendor(of: bid) else { continue }
+                    candidates.append((bid, url, .uncertain))
+                }
+            }
+            // Ancora usato di recente: non si propone.
+            candidates = candidates.filter { c in
+                Self.lastModified(c.url).map { now.timeIntervalSince($0) > TimeInterval(Self.recentDays * 86400) } ?? true
+            }
+            let sizes = await SizeCalculator.allocatedBytes(candidates.map(\.url))
+            let items = zip(candidates, sizes).compactMap { c, size -> CleanupItem? in
+                guard let size, size >= Self.minimumBytes else { return nil }
+                return CleanupItem(categoryID: id, title: c.name, url: c.url, kind: folder.title, sizeBytes: size,
+                                   lastActivity: Self.lastModified(c.url), safety: .probablyUnused, confidence: c.confidence,
+                                   action: .moveToTrash,
+                                   note: c.confidence == .sure ? "nessuna app installata con questo ID"
+                                       : folder.id == "appSupport" ? "nessuna app con questo nome: verifica prima"
+                                       : "nessuna app con questo ID, ma potrebbe appartenere a un'app rinominata o a un componente")
+            }.sorted { $0.sizeBytes > $1.sizeBytes }
+            if !items.isEmpty { groups.append(ItemGroup(id: folder.id, title: folder.title, items: items)) }
         }
-        containerItems.sort { $0.sizeBytes > $1.sizeBytes }
 
+        let total = groups.flatMap(\.items).count
         var parts: [String] = []
         if !services.isEmpty { parts.append("\(services.count) serviz\(services.count == 1 ? "io orfano" : "i orfani")") }
-        if !containerItems.isEmpty { parts.append("\(containerItems.count) container") }
-        return CategoryResult(
-            id: id, title: title,
-            summary: parts.isEmpty ? "Nessun residuo trovato" : parts.joined(separator: ", "),
-            groups: [
-                ItemGroup(id: "services", title: "LaunchAgents e LaunchDaemons orfani", items: services),
-                ItemGroup(id: "containers", title: "Container di app che sembrano non esistere più", items: containerItems),
-            ],
-            notes: notes, threshold: nil)
+        let others = total - services.count
+        if others > 0 { parts.append("\(others) cartell\(others == 1 ? "a" : "e") di app non installate") }
+        if !kept.isEmpty { notes.append("\(kept.count) voci tenute non vengono più proposte (Impostazioni).") }
+        return CategoryResult(id: id, title: title,
+                              summary: parts.isEmpty ? "Nessun residuo trovato" : parts.joined(separator: ", "),
+                              groups: groups, notes: notes, threshold: nil)
     }
 }

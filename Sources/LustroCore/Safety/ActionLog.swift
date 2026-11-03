@@ -66,6 +66,12 @@ public struct ActionLog: Sendable {
         }
     }
 
+    /// Svuota il registro. Riguarda solo il file di Lustro, non tocca nient'altro.
+    public func clear() throws {
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try Data().write(to: url, options: .atomic)
+    }
+
     /// Tutte le righe leggibili, dalla più recente. Le righe rovinate si saltano.
     public func read() -> [LogEntry] {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }

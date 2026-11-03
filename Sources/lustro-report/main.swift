@@ -29,6 +29,13 @@ if let i = CommandLine.arguments.firstIndex(of: "--only"), i + 1 < CommandLine.a
     exit(0)
 }
 
+if CommandLine.arguments.contains("--bundle-index") {
+    let start = Date()
+    let index = BundleIndex.build()
+    print("BundleIndex: \(index.bundleIDs.count) bundle ID, \(index.teamIDs.count) team, \(index.appGroups.count) gruppi, \(index.names.count) nomi in \(String(format: "%.1f", Date().timeIntervalSince(start))) s")
+    exit(0)
+}
+
 // Prova della pulizia su una categoria: stessi controlli dell'app, nessuna azione sul disco.
 if let i = CommandLine.arguments.firstIndex(of: "--prova"), i + 1 < CommandLine.arguments.count {
     let id = CommandLine.arguments[i + 1]

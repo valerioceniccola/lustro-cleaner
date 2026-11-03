@@ -67,6 +67,7 @@ private struct GroupHeader: View {
 }
 
 struct ItemRow: View {
+    @Environment(AppModel.self) private var model
     let item: CleanupItem
     var isProtected = false
 
@@ -94,6 +95,11 @@ struct ItemRow: View {
             Text(ByteFormat.string(item.sizeBytes))
                 .font(.body.monospacedDigit())
                 .foregroundStyle(item.excludedFromTotal ? .secondary : .primary)
+            if item.categoryID == "leftovers" && !isProtected {
+                Button("Tieni") { model.keep(item) }
+                    .controlSize(.small)
+                    .help("Non proporla più: la ritrovi in Impostazioni → Voci tenute")
+            }
             if let command = item.action.commandLine {
                 Button {
                     NSPasteboard.general.clearContents()
@@ -126,7 +132,7 @@ struct ItemRow: View {
         if !isProtected { parts.append(actionLabel(item)) }
         if let age = item.ageDays(now: Date()) { parts.append("fermo da \(age) giorni") }
         if let note = item.note { parts.append(note) }
-        if item.requiresAdmin { parts.append("richiede l'amministratore") }
+        if item.requiresAdmin { parts.append("macOS ti chiederà la password") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

@@ -71,6 +71,14 @@ final class AppModel {
         report.map { BackupStatus.check($0.timeMachine, maxAgeDays: settings.requiredBackupDays) } ?? .unknown
     }
 
+    /// «Tieni»: la voce non viene più proposta. Si annulla dalle Impostazioni.
+    func keep(_ item: CleanupItem) {
+        if !settings.keptPaths.contains(item.key) { settings.keptPaths.append(item.key) }
+        guard let category = report?.category(item.categoryID) else { return }
+        report?.replace(category.removing(key: item.key))
+        if let report { try? Scanner.save(report) }
+    }
+
     func startGuided() {
         guard let report else { return }
         guided = GuidedSession(report: report, dryRun: settings.dryRun)

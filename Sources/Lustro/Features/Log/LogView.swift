@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct LogView: View {
     @Environment(AppModel.self) private var model
     @State private var entries: [LogEntry] = []
+    @State private var confirmClear = false
 
     var body: some View {
         List {
@@ -20,6 +21,7 @@ struct LogView: View {
                     Button("Mostra nel Finder") { NSWorkspace.shared.activateFileViewerSelecting([model.log.url]) }
                         .disabled(entries.isEmpty)
                     Button("Esporta…", action: export).disabled(entries.isEmpty)
+                    Button("Svuota il registro…", role: .destructive) { confirmClear = true }.disabled(entries.isEmpty)
                 }
                 .padding(.vertical, 6)
             }
@@ -33,6 +35,16 @@ struct LogView: View {
             }
         }
         .navigationTitle("Registro")
+        .alert("Svuotare il registro?", isPresented: $confirmClear) {
+            Button("Esporta prima…") { export() }
+            Button("Svuota", role: .destructive) {
+                try? model.log.clear()
+                model.logChanged()
+            }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Le \(entries.count) righe vengono cancellate. Non tocca nessun file né il Cestino: solo la cronologia delle azioni.")
+        }
         .task(id: model.logVersion) { entries = model.log.read() }
     }
 

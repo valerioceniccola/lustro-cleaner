@@ -282,6 +282,7 @@ private struct CategoryStep: View {
     @Environment(AppModel.self) private var model
     let session: GuidedSession
     let category: CategoryResult
+    @State private var confirmItems: [CleanupItem]?
 
     private var backup: BackupStatus { model.backupStatus }
     private var selectable: [CleanupItem] {
@@ -344,11 +345,11 @@ private struct CategoryStep: View {
                     Button("Avanti") { session.next() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
                 } else {
                     Button("\(GuidedTexts.primaryVerb(category.id)) · \(ByteFormat.string(chosenBytes))\(session.dryRun ? " (prova)" : "")") {
-                        let items = chosen
-                        Task {
-                            await session.run(items, in: category, settings: model.settings, log: model.log)
-                            model.logChanged()
-                            session.next()
+                        // Ciò che non si ricrea si conferma voce per voce, vedendo l'elenco (§1.2).
+                        if !session.dryRun && chosen.contains(where: { $0.safety != .regenerable }) {
+                            confirmItems = chosen
+                        } else {
+                            perform(chosen)
                         }
                     }
                     .buttonStyle(.borderedProminent)
@@ -356,6 +357,22 @@ private struct CategoryStep: View {
                     .disabled(chosen.isEmpty)
                 }
             }
+        }
+        .alert("Spostare nel Cestino \(confirmItems?.count ?? 0) voci che non si ricreano?",
+               isPresented: Binding(get: { confirmItems != nil }, set: { if !$0 { confirmItems = nil } })) {
+            Button("Sposta nel Cestino") { if let items = confirmItems { perform(items) }; confirmItems = nil }
+            Button("Annulla", role: .cancel) { confirmItems = nil }
+        } message: {
+            Text((confirmItems ?? []).map { "• \($0.title) (\(ByteFormat.string($0.sizeBytes)))" }.joined(separator: "\n")
+                 + "\n\nSi recuperano dal Cestino. Per i servizi in /Library macOS ti chiederà la password.")
+        }
+    }
+
+    private func perform(_ items: [CleanupItem]) {
+        Task {
+            await session.run(items, in: category, settings: model.settings, backup: model.backupStatus, log: model.log)
+            model.logChanged()
+            session.next()
         }
     }
 }
@@ -365,6 +382,7 @@ private struct GuidedRow: View {
     let session: GuidedSession
     let item: CleanupItem
     let isProtected: Bool
+    @State private var confirmOne = false
 
     var body: some View {
         let availability = session.availability(item, isProtected: isProtected, backup: model.backupStatus)
@@ -382,6 +400,7 @@ private struct GuidedRow: View {
                     Text(status).font(.caption).foregroundStyle(statusColor(availability))
                 } else {
                     let parts = (isProtected ? [] : [actionLabel(item)]) + [item.note].compactMap { $0 }
+                        + (item.requiresAdmin ? ["macOS ti chiederà la password"] : [])
                     if !parts.isEmpty { Text(parts.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary) }
                 }
             }
@@ -391,16 +410,22 @@ private struct GuidedRow: View {
                     .foregroundStyle(age >= model.settings.preselectDays ? .primary : Color.orange)
             }
             Text(ByteFormat.string(item.sizeBytes)).font(.body.monospacedDigit()).frame(minWidth: 70, alignment: .trailing)
+            if item.categoryID == "leftovers" && [.selectable, .needsBackup].contains(availability) {
+                Button("Tieni") { model.keep(item) }
+                    .controlSize(.small)
+                    .help("Non proporla più: la ritrovi in Impostazioni → Voci tenute")
+            }
             if availability == .oneAtATime {
                 Button("Sposta nel Cestino\(session.dryRun ? " (prova)" : "")") {
-                    if let category = model.report?.category(item.categoryID) {
-                        Task {
-                            await session.run([item], in: category, settings: model.settings, log: model.log)
-                            model.logChanged()
-                        }
-                    }
+                    if session.dryRun { moveOne() } else { confirmOne = true }
                 }
                 .controlSize(.small)
+                .alert("Spostare nel Cestino «\(item.title)»?", isPresented: $confirmOne) {
+                    Button("Sposta nel Cestino") { moveOne() }
+                    Button("Annulla", role: .cancel) {}
+                } message: {
+                    Text("È un file tuo (\(ByteFormat.string(item.sizeBytes))). Lo ritrovi nel Cestino finché non lo svuoti.")
+                }
             }
             if let command = item.action.commandLine {
                 Button {
@@ -418,6 +443,14 @@ private struct GuidedRow: View {
         .padding(.vertical, 2)
     }
 
+    private func moveOne() {
+        guard let category = model.report?.category(item.categoryID) else { return }
+        Task {
+            await session.run([item], in: category, settings: model.settings, backup: model.backupStatus, log: model.log)
+            model.logChanged()
+        }
+    }
+
     @ViewBuilder private func leading(_ a: Availability) -> some View {
         switch a {
         case .selectable:
@@ -432,7 +465,6 @@ private struct GuidedRow: View {
         case .needsBackup: Image(systemName: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
         case .needsClosedApp: Image(systemName: "app.badge").foregroundStyle(.orange)
         case .oneAtATime: Image(systemName: "person.crop.circle").foregroundStyle(.blue)
-        case .notYet: Image(systemName: "hourglass").foregroundStyle(.secondary)
         }
     }
 
@@ -443,7 +475,6 @@ private struct GuidedRow: View {
         case .needsBackup: "Bloccata: serve un backup recente"
         case .needsClosedApp(let name): "\(name) è aperta: verrà saltata"
         case .reportOnly where isProtected: "Protetta, non viene toccata"
-        case .notYet: "Per ora Lustro agisce solo su ciò che si ricrea: questa toglila tu dal Finder"
         default: nil
         }
     }

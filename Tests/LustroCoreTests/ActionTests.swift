@@ -39,6 +39,20 @@ final class FakeOps: FileOperations, @unchecked Sendable {
         unlocked.append(url)
         locked.remove(url)
     }
+
+    private(set) var bootedOut: [URL] = []
+    private(set) var adminTrashed: [URL] = []
+
+    func bootoutUserAgent(_ plist: URL) {
+        lock.lock(); defer { lock.unlock() }
+        bootedOut.append(plist)
+    }
+
+    func adminUnloadAndTrash(_ plist: URL) throws -> URL {
+        lock.lock(); defer { lock.unlock() }
+        adminTrashed.append(plist)
+        return URL(fileURLWithPath: "/fake/.Trash").appendingPathComponent(plist.lastPathComponent)
+    }
 }
 
 /// Prepara voce ed esecutore su una cartella finta, con la stessa logica dell'app.
@@ -55,11 +69,12 @@ struct ActionFixture {
                     requiresClosedApp: app)
     }
 
-    func runner(dryRun: Bool = false, roots: [URL]? = nil, running: Set<String> = [], excluded: [URL] = []) -> ActionRunner {
+    func runner(dryRun: Bool = false, roots: [URL]? = nil, running: Set<String> = [], excluded: [URL] = [],
+                backupOK: Bool = false) -> ActionRunner {
         let guardian = SafetyGuard(policy: PathPolicy(excluded: excluded), roots: roots ?? [sandbox.root])
         let settings = ScanSettings(projectRoots: [sandbox.root], excludedPaths: excluded)
         return ActionRunner(revalidator: Revalidator(guardian: guardian, settings: settings, isAppRunning: { running.contains($0) }),
-                            ops: ops, dryRun: dryRun)
+                            ops: ops, dryRun: dryRun, backupAllowsNonRegenerable: backupOK)
     }
 }
 
@@ -85,14 +100,16 @@ struct ActionFixture {
         #expect(f.ops.commands.isEmpty)
     }
 
-    @Test func nonRegenerableIsNeverTouchedForReal() throws {
+    @Test func nonRegenerableNeedsRecentBackup() throws {
         let f = try ActionFixture()
         let dir = try f.sandbox.dir("leftover")
         for safety in [SafetyLevel.probablyUnused, .userOwned] {
             let e = f.runner().execute(f.item(dir, safety: safety))
-            #expect(e.result.hasPrefix("saltata"))
+            #expect(e.result == "saltata: serve un backup di Time Machine recente")
         }
         #expect(f.ops.trashed.isEmpty)
+        #expect(f.runner(backupOK: true).execute(f.item(dir, safety: .probablyUnused)).result == "ok")
+        #expect(f.ops.trashed == [dir])
     }
 
     @Test func refusesOutsideRootsAndExcluded() throws {
@@ -293,5 +310,101 @@ struct ActionFixture {
         let results = emptier.empty([fake, inner], forceInUse: true, dryRun: false)
         #expect(results.allSatisfy { $0.result == "saltata: non è nel Cestino" })
         #expect(f.ops.removed.isEmpty)
+    }
+}
+
+@Suite struct LeftoverActionTests {
+    func plist(_ f: ActionFixture, _ name: String, program: String) throws -> URL {
+        let dir = try f.sandbox.dir("LaunchAgents")
+        let url = dir.appendingPathComponent(name)
+        try (["Label": name, "Program": program] as NSDictionary).write(to: url)
+        return url
+    }
+
+    @Test func userAgentIsBootedOutThenTrashed() throws {
+        let f = try ActionFixture()
+        let url = try plist(f, "gone.plist", program: "/Applications/Gone.app/Contents/MacOS/gone")
+        let item = f.item(url, category: "leftovers", safety: .probablyUnused, action: .unloadAndTrash(plist: url))
+        let e = f.runner(backupOK: true).execute(item)
+        #expect(e.result == "ok")
+        #expect(f.ops.bootedOut == [url])
+        #expect(f.ops.trashed == [url])
+        #expect(f.ops.adminTrashed.isEmpty)
+    }
+
+    @Test func serviceWhoseProgramCameBackIsSkipped() throws {
+        let f = try ActionFixture()
+        let url = try plist(f, "back.plist", program: "/bin/ls")
+        let item = f.item(url, category: "leftovers", safety: .probablyUnused, action: .unloadAndTrash(plist: url))
+        #expect(f.runner(backupOK: true).execute(item).result == "saltata: il programma del servizio esiste di nuovo")
+        #expect(f.ops.trashed.isEmpty && f.ops.bootedOut.isEmpty)
+    }
+
+    @Test func dryRunNeverUnloads() throws {
+        let f = try ActionFixture()
+        let url = try plist(f, "gone.plist", program: "/nope/gone")
+        let item = f.item(url, category: "leftovers", safety: .probablyUnused, action: .unloadAndTrash(plist: url))
+        #expect(f.runner(dryRun: true).execute(item).result == "ok")
+        #expect(f.ops.bootedOut.isEmpty && f.ops.trashed.isEmpty && f.ops.adminTrashed.isEmpty)
+    }
+
+    @Test func adminScriptRefusesUnexpectedPaths() {
+        let ops = SystemFileOperations()
+        for path in ["/Users/x/evil.plist", "/Library/LaunchDaemons/sub/x.plist", "/Library/LaunchDaemons/a\"b.plist",
+                     "/Library/LaunchDaemons/x.sh"] {
+            #expect(throws: (any Error).self) { try ops.adminUnloadAndTrash(URL(fileURLWithPath: path)) }
+        }
+    }
+}
+
+@Suite struct BundleIndexTests {
+    func app(_ s: Sandbox, _ path: String, id: String, name: String? = nil) throws {
+        let contents = try s.dir("\(path)/Contents")
+        var info: [String: Any] = ["CFBundleIdentifier": id]
+        if let name { info["CFBundleName"] = name }
+        try (info as NSDictionary).write(to: contents.appendingPathComponent("Info.plist"))
+    }
+
+    @Test func indexesAppsExtensionsAndNames() throws {
+        let s = try Sandbox()
+        try app(s, "Applications/Tool.app", id: "com.vendor.tool", name: "Tool Pro")
+        try app(s, "Applications/Tool.app/Contents/PlugIns/Widget.appex", id: "com.vendor.tool.widget")
+        try app(s, "Applications/Suite/Other.app", id: "org.native-instruments.access")
+        let index = BundleIndex.build(folders: [s.root.appendingPathComponent("Applications")], useSpotlight: false, includeRunning: false)
+        #expect(index.knows(bundleID: "com.vendor.tool"))
+        #expect(index.knows(bundleID: "com.vendor.tool.widget"))
+        #expect(index.knows(bundleID: "COM.VENDOR.TOOL.helper"))     // il padre è installato
+        #expect(!index.knows(bundleID: "com.other.app"))
+        #expect(index.knowsVendor(of: "com.vendor.somethingelse"))
+        #expect(index.knows(name: "Tool Pro"))
+        #expect(index.knows(name: "Native Instruments"))              // sviluppatore dagli ID
+        #expect(!index.knows(name: "Mylio"))
+        #expect(index.knows(groupContainer: "group.com.vendor.tool"))
+        #expect(!index.knows(groupContainer: "group.com.gone.app"))
+    }
+
+    @Test func leftoverNameRules() {
+        #expect(LeftoversCategory.looksLikeBundleID("com.spotify.client"))
+        #expect(!LeftoversCategory.looksLikeBundleID("claude-cli-nodejs"))
+        #expect(!LeftoversCategory.looksLikeBundleID("com.spotify"))
+        #expect(LeftoversCategory.isApple("com.apple.Safari"))
+        #expect(LeftoversCategory.isApple("group.com.apple.notes"))
+        #expect(LeftoversCategory.isApple("CloudDocs"))
+        #expect(!LeftoversCategory.isApple("com.facebook.archon"))
+    }
+
+    @Test func ownedElsewhereIsNotALeftover() {
+        let owned = LeftoversCategory.ownedElsewhere
+        #expect(owned.contains(Paths.inHome("Library/Caches/org.swift.swiftpm").path))
+        #expect(owned.contains(Paths.inHome("Library/Caches/com.spotify.client").path))
+    }
+
+    @Test func removingAnItemKeepsTheRest() {
+        let a = CleanupItem(categoryID: "leftovers", title: "a", url: URL(fileURLWithPath: "/x/a"), kind: "k", sizeBytes: 1,
+                            safety: .probablyUnused, action: .moveToTrash)
+        let b = CleanupItem(categoryID: "leftovers", title: "b", url: URL(fileURLWithPath: "/x/b"), kind: "k", sizeBytes: 1,
+                            safety: .probablyUnused, action: .moveToTrash)
+        let c = CategoryResult(id: "leftovers", title: "R", summary: "", groups: [ItemGroup(id: "g", title: "g", items: [a, b])], threshold: nil)
+        #expect(c.removing(key: "/x/a").items.map(\.title) == ["b"])
     }
 }

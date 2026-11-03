@@ -64,6 +64,15 @@ public struct Revalidator: Sendable {
             else { return ("il progetto è stato usato di recente", 0) }
         }
 
+        // 3b. Un servizio è ancora orfano: il programma a cui punta manca ancora.
+        if case .unloadAndTrash = item.action {
+            let plist = Plist.read(url)
+            let program = plist?["Program"] as? String ?? (plist?["ProgramArguments"] as? [Any])?.first as? String
+            guard let program, program.hasPrefix("/"), !FileManager.default.fileExists(atPath: program) else {
+                return ("il programma del servizio esiste di nuovo", 0)
+            }
+        }
+
         // 4. L'app collegata è ancora chiusa.
         if let bundleID = item.requiresClosedApp, isAppRunning(bundleID) { return ("l'app è aperta", 0) }
 

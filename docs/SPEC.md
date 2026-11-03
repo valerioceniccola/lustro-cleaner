@@ -275,6 +275,9 @@ Stile: macOS nativo (componenti SwiftUI standard, colori di sistema, SF Symbols)
    - Fatto: le azioni passano da `FileOperations` (finta nei test); `Revalidator` confronta inode sempre e data di modifica solo per ciò che si sposta intero (le cartelle di cache cambiano data quando l'app scrive); tolleranza sul peso ±10% ma almeno 1 MB; per i comandi ufficiali il peso liberato si misura prima e dopo. La modalità della pulizia guidata si fissa all'avvio. In modalità reale le voci non `regenerable` restano solo in prova fino a M4.
    - Ogni categoria spiega cosa fa Lustro in una riga, con i dettagli dietro il pulsante ⓘ, e ogni voce mostra l'azione che riceverà.
 4. **M4 – Residui e `probablyUnused`.** `BundleIndex`, LaunchAgents/LaunchDaemons con amministratore, lista "Tieni".
+   - Fatto, con regole più prudenti: fuori dai Container tutto è `uncertain`; non si propone ciò che è stato modificato negli ultimi 30 giorni, ciò che è di Apple, ciò che gestiscono le altre categorie, né (fuori dai Container) ciò per cui è installata un'app dello stesso sviluppatore. Il `BundleIndex` guarda solo le cartelle dei bundle annidati (PlugIns, LoginItems, Helpers, XPCServices, Frameworks…, profondità 3) e legge team e gruppi dalla firma: circa 3 secondi.
+   - Prima di agire: conferma con l'elenco delle voci; per i servizi si ricontrolla che il programma manchi ancora. In `/Library` si disattiva e si sposta con `do shell script … with administrator privileges`, con percorsi validati (solo `/Library/LaunchAgents|LaunchDaemons/<nome>.plist`).
+   - I file dell'utente (File dimenticati) si spostano nel Cestino uno alla volta, con conferma e backup recente.
 5. **M5 – Barra dei menu, scheduler, notifiche, avvio al login.**
 
 ## 8. Test

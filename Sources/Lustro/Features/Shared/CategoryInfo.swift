@@ -12,7 +12,7 @@ enum CategoryInfo {
         case "appCaches":
             "Svuota le cache delle app chiuse spostandone il contenuto nel Cestino. Le parti protette (brani offline, dati, versione in uso) non si toccano mai."
         case "leftovers":
-            "Elenca file di app che sembrano disinstallate. Per ora solo da valutare: puoi toglierli tu dal Finder, Lustro verifica."
+            "File di app che sembrano disinstallate. Niente è selezionato: scegli tu voce per voce, e si spostano nel Cestino solo con un backup recente."
         case "forgottenFiles":
             "Elenca file tuoi grandi o vecchi. Solo da valutare, uno alla volta, mai in blocco."
         case "unusedApps":
@@ -60,9 +60,13 @@ enum CategoryInfo {
             ] + common
         case "leftovers":
             return [
-                ("LaunchAgents e LaunchDaemons", "Servizi che partono all'avvio e puntano a un programma che non esiste più."),
-                ("Container", "Cartelle in ~/Library/Containers il cui identificativo non corrisponde a nessuna app installata (cercata con Spotlight). Le app Apple si saltano sempre."),
-                ("Cosa fa", "Per ora niente: solo elenco. Togliere i residui arriverà più avanti, una voce alla volta, mai preselezionati e solo con un backup di Time Machine recente."),
+                ("Come decide", "Confronta i file in Libreria con le app installate: le cartelle Applicazioni (anche le estensioni e gli helper dentro le app), la firma delle app, Spotlight e i programmi aperti."),
+                ("LaunchAgents e LaunchDaemons", "Servizi che partono all'avvio e puntano a un programma che non esiste più. Prima li disattiva (launchctl bootout), poi li sposta nel Cestino. Per quelli in /Library macOS chiede la password."),
+                ("Container", "Cartelle in ~/Library/Containers il cui identificativo non corrisponde a nessuna app installata. «Sicuri» se nemmeno lo sviluppatore ha altre app installate, altrimenti «incerti»."),
+                ("Altri file in Libreria", "Group Containers, preferenze, stato delle finestre, dati di rete e web, cache e cartelle di Application Support: sempre «incerti», perché potrebbero appartenere a un'app rinominata o a un componente. Se c'è un'app dello stesso sviluppatore non vengono proposti."),
+                ("Prudenza in più", "Non propone nulla di modificato negli ultimi \(LeftoversCategory.recentDays) giorni (vuol dire che qualcosa lo usa ancora), niente di Apple, niente sotto 1 MB tranne i servizi, e niente di ciò che gestiscono le altre categorie."),
+                ("Cosa fa", "Sposta nel Cestino solo le voci che spunti tu, mai preselezionate, dopo una conferma con l'elenco, e solo con un backup di Time Machine recente."),
+                ("Tieni", "«Tieni» toglie la voce dalle proposte per sempre. La rimetti da Impostazioni → Voci tenute."),
                 ("Fare da te", "«Mostra nel Finder», sposti tu la cartella nel Cestino, poi «Verifica di nuovo»: Lustro la segna come tolta da te."),
             ]
         case "forgottenFiles":
