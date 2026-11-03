@@ -43,6 +43,13 @@ struct MenuBarView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            if model.settings.dryRun {
+                Label("Modalità prova: Lustro non tocca nessun file", systemImage: "eye")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.blue)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(.blue.opacity(0.12), in: .capsule)
+            }
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Puoi liberare circa").font(.caption).foregroundStyle(.secondary)

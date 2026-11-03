@@ -74,6 +74,18 @@ struct ContentView: View {
                 if !had && model.hasFullDiskAccess { Task { await model.scan() } }
             }
             .toolbar {
+                // In ogni sezione: si vede sempre se Lustro sta solo simulando.
+                if model.settings.dryRun {
+                    ToolbarItem {
+                        Button { selection = .settings } label: {
+                            Label("Modalità prova", systemImage: "eye")
+                                .labelStyle(.titleAndIcon)
+                                .foregroundStyle(.blue)
+                                .padding(.horizontal, 8)
+                        }
+                        .help("Lustro mostra cosa farebbe senza toccare nessun file. Si spegne in Impostazioni.")
+                    }
+                }
                 ToolbarItem {
                     if [.guided, .log, .settings].contains(selection) && !model.isScanning {
                         EmptyView()
