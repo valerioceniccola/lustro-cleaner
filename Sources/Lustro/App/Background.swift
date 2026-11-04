@@ -3,11 +3,13 @@ import LustroCore
 import ServiceManagement
 import UserNotifications
 
-/// Controllo automatico: ogni ora `NSBackgroundActivityScheduler` chiede se è il momento; l'appuntamento
-/// (default lunedì alle 10) è in `ScheduleRule`. Funziona finché Lustro resta aperta nella barra dei menu.
+/// Controllo automatico: ogni ora `NSBackgroundActivityScheduler` chiede se è il momento, e lo stesso al risveglio
+/// del Mac, così se di notte dormiva l'analisi parte al mattino. L'appuntamento (default ogni giorno alle 4) è in
+/// `ScheduleRule`. Non sveglia il Mac e funziona finché Lustro resta aperta nella barra dei menu.
 @MainActor
 final class AutoChecker {
     private var scheduler: NSBackgroundActivityScheduler?
+    private var wakeObserver: NSObjectProtocol?
 
     func start(_ model: AppModel) {
         guard scheduler == nil else { return }
@@ -17,12 +19,21 @@ final class AutoChecker {
         s.tolerance = 600
         s.qualityOfService = .utility
         s.schedule { [weak model] completion in
-            Task { @MainActor in
+            Task(priority: .utility) { @MainActor in
                 await model?.autoCheckIfDue()
                 completion(.finished)
             }
         }
         scheduler = s
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak model] _ in
+            Task(priority: .utility) { @MainActor in
+                // Un minuto di margine: appena sveglio il Mac ha altro da fare.
+                try? await Task.sleep(for: .seconds(60))
+                await model?.autoCheckIfDue()
+            }
+        }
     }
 }
 
@@ -40,6 +51,11 @@ enum AutoCheckDates {
     static var lastRun: Date? {
         get { defaults.object(forKey: "lustro.lastAutoCheck") as? Date }
         set { defaults.set(newValue, forKey: "lustro.lastAutoCheck") }
+    }
+
+    static var lastAutoClean: Date? {
+        get { defaults.object(forKey: "lustro.lastAutoClean") as? Date }
+        set { defaults.set(newValue, forKey: "lustro.lastAutoClean") }
     }
 
     static var lastMonthlySummary: Date? {

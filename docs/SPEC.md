@@ -50,7 +50,7 @@ Ogni scelta tecnica deriva da qui. In caso di dubbio, l'app **non fa nulla** e l
 - **Accesso completo al disco** obbligatorio. Al primo avvio un onboarding spiega perché serve e apre la pagina giusta con `x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles`. Senza questo permesso le sezioni interessate mostrano "non leggibile", come fa lo script.
 - **Barra dei menu**: `MenuBarExtra` con stile `.window`.
 - **Avvio al login**: `SMAppService.mainApp`. Aperta al login (Apple Event `keyAELaunchedAsLogInItem`) parte senza finestra e senza icona nel Dock, solo nella barra dei menu.
-- **Controllo periodico**: `NSBackgroundActivityScheduler` (ogni settimana, lunedì alle 10:00 di default, con tolleranza), con l'app residente nella barra dei menu.
+- **Controllo periodico**: `NSBackgroundActivityScheduler` (ogni giorno alle 4:00 di default, con tolleranza; se il Mac dorme parte al risveglio; si può scegliere una volta a settimana), con l'app residente nella barra dei menu.
 - **Notifiche**: `UserNotifications`, con azioni "Apri" e "Più tardi". Il deep link `lustro://category/<id>` apre direttamente la categoria.
 - **Operazioni da amministratore** (rare: LaunchDaemons in `/Library`): nella v1 si usa `NSAppleScript` con `do shell script "…" with administrator privileges`, con i comandi costruiti solo da percorsi validati. Niente helper privilegiato per ora.
 - **Persistenza**: impostazioni in `UserDefaults` / `@AppStorage`. Ultima analisi e registro in `~/Library/Application Support/Lustro/` (`last-scan.json`, `log.jsonl`).
@@ -281,6 +281,7 @@ Stile: macOS nativo (componenti SwiftUI standard, colori di sistema, SF Symbols)
    - I file dell'utente (File dimenticati) si spostano nel Cestino uno alla volta, con conferma e backup recente.
 5. **M5 – Barra dei menu, scheduler, notifiche, avvio al login.**
    - Fatto: `MenuBarExtra` (stile finestra) con puntino sopra soglia; chiudendo la finestra Lustro resta nella barra dei menu e sparisce dal Dock. Controllo: `NSBackgroundActivityScheduler` ogni ora (tolleranza 10 minuti) chiede a `ScheduleRule` se è passato l'appuntamento (default lunedì alle 10); se il Mac era spento, parte alla prima occasione. Notifiche (`NotificationPlanner`): categorie sopra soglia, ogni nuovo residuo, riepilogo mensile dei file dimenticati; «Apri» porta a `lustro://category/<id>`, «Più tardi» la ripropone dopo 24 ore. Pulizia automatica dei package manager facoltativa, spenta di default, rispetta la modalità prova. Avvio al login con `SMAppService.mainApp`.
+   - Analisi quotidiana: solo lettura, non sveglia il Mac, non parte durante una pulizia. Le notifiche di soglia partono solo quando la situazione peggiora (non ogni giorno finché resta sopra: c'è il puntino); la pulizia automatica dei package manager resta al massimo settimanale e rispetta le app aperte.
    - Attenzione (SwiftUI): nei setter dei binding usati da scene e `MenuBarExtra` si scrive solo se il valore cambia, e le immagini della barra dei menu sono costanti: altrimenti l'app si ridisegna all'infinito.
 
 ## 8. Test
@@ -288,5 +289,5 @@ Stile: macOS nativo (componenti SwiftUI standard, colori di sistema, SF Symbols)
 - Test unitari su strutture di cartelle finte create in `FileManager.default.temporaryDirectory`: età, `-prune`, `ios/Pods`, symlink, hardlink, esclusioni, lista nera.
 - `PathPolicy` e `Revalidator` vanno coperti al 100%: è qui che si decide se un file si può toccare.
 - **Nessun test esegue azioni sulla home reale.** Le azioni reali passano da un protocollo `FileOperations` con un'implementazione finta nei test.
-- Prima di disattivare la modalità prova: almeno due settimane di analisi settimanali con il registro rivisto a mano.
+- Prima di disattivare la modalità prova: almeno due settimane di analisi automatiche con il registro rivisto a mano.
 

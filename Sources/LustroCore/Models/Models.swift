@@ -225,6 +225,8 @@ public struct ScanSettings: Codable, Sendable, Equatable {
     // Barra dei menu, controllo periodico e notifiche (M5).
     public var showMenuBar: Bool
     public var autoCheck: Bool
+    /// Vero: ogni giorno all'ora scelta. Falso: una volta a settimana, nel giorno scelto.
+    public var autoCheckDaily: Bool
     /// Giorno della settimana come in `Calendar` (1 = domenica, 2 = lunedì…).
     public var autoCheckWeekday: Int
     public var autoCheckHour: Int
@@ -246,8 +248,9 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         keptPaths: [String] = [],
         showMenuBar: Bool = true,
         autoCheck: Bool = true,
+        autoCheckDaily: Bool = true,
         autoCheckWeekday: Int = 2,
-        autoCheckHour: Int = 10,
+        autoCheckHour: Int = 4,
         notifyOnlyAboveThreshold: Bool = true,
         autoCleanPackageManagers: Bool = false
     ) {
@@ -264,6 +267,7 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         self.keptPaths = keptPaths
         self.showMenuBar = showMenuBar
         self.autoCheck = autoCheck
+        self.autoCheckDaily = autoCheckDaily
         self.autoCheckWeekday = autoCheckWeekday
         self.autoCheckHour = autoCheckHour
         self.notifyOnlyAboveThreshold = notifyOnlyAboveThreshold
@@ -288,7 +292,10 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         showMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showMenuBar) ?? d.showMenuBar
         autoCheck = try c.decodeIfPresent(Bool.self, forKey: .autoCheck) ?? d.autoCheck
         autoCheckWeekday = try c.decodeIfPresent(Int.self, forKey: .autoCheckWeekday) ?? d.autoCheckWeekday
-        autoCheckHour = try c.decodeIfPresent(Int.self, forKey: .autoCheckHour) ?? d.autoCheckHour
+        // Impostazioni salvate prima dell'analisi quotidiana: l'ora era quella del lunedì (10), si passa alla notte.
+        let savedDaily = try c.decodeIfPresent(Bool.self, forKey: .autoCheckDaily)
+        autoCheckDaily = savedDaily ?? d.autoCheckDaily
+        autoCheckHour = savedDaily == nil ? d.autoCheckHour : try c.decodeIfPresent(Int.self, forKey: .autoCheckHour) ?? d.autoCheckHour
         notifyOnlyAboveThreshold = try c.decodeIfPresent(Bool.self, forKey: .notifyOnlyAboveThreshold) ?? d.notifyOnlyAboveThreshold
         autoCleanPackageManagers = try c.decodeIfPresent(Bool.self, forKey: .autoCleanPackageManagers) ?? d.autoCleanPackageManagers
     }

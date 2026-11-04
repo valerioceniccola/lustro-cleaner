@@ -1,11 +1,12 @@
 import Foundation
 
-/// Quando tocca il controllo automatico: ogni settimana, in un giorno e un'ora scelti (default lunedì alle 10).
+/// Quando tocca il controllo automatico: ogni giorno all'ora scelta (default le 4 di notte),
+/// oppure una volta a settimana se c'è un giorno (`weekday`).
 public struct ScheduleRule: Sendable, Equatable {
-    public let weekday: Int
+    public let weekday: Int?
     public let hour: Int
 
-    public init(weekday: Int, hour: Int) {
+    public init(weekday: Int? = nil, hour: Int) {
         self.weekday = weekday
         self.hour = hour
     }
@@ -13,7 +14,7 @@ public struct ScheduleRule: Sendable, Equatable {
     /// Il primo appuntamento dopo `date`.
     public func next(after date: Date, calendar: Calendar = .current) -> Date {
         calendar.nextDate(after: date, matching: DateComponents(hour: hour, minute: 0, weekday: weekday),
-                          matchingPolicy: .nextTime) ?? date.addingTimeInterval(7 * 86400)
+                          matchingPolicy: .nextTime) ?? date.addingTimeInterval(weekday == nil ? 86400 : 7 * 86400)
     }
 
     /// È ora? Se il Mac era spento all'appuntamento, il controllo parte alla prima occasione dopo.
@@ -45,14 +46,17 @@ public enum NotificationPlanner {
                                lastMonthlySummary: Date?, now: Date = Date(), calendar: Calendar = .current) -> [Notice] {
         var out: [Notice] = []
 
-        // Categorie sopra soglia.
-        let above = current.categories.filter { $0.status == .above || $0.status == .farAbove }
-        for c in above {
+        // Categorie sopra soglia, solo quando la situazione peggiora: l'analisi è quotidiana, e ripetere
+        // ogni mattina lo stesso avviso lo renderebbe inutile. Finché resta sopra, c'è il puntino nella barra dei menu.
+        func rank(_ s: CategoryResult.Status?) -> Int { s == .farAbove ? 2 : s == .above ? 1 : 0 }
+        let above = current.categories.filter { rank($0.status) > 0 }
+        for c in above where previous == nil || rank(c.status) > rank(previous?.category(c.id)?.status) {
             out.append(Notice(id: "above.\(c.id)", title: "\(c.title): \(ByteFormat.string(c.totalBytes))",
                               body: c.status == .farAbove ? "Molto sopra soglia. \(c.summary)." : "Sopra soglia. \(c.summary).",
                               categoryID: c.id))
         }
-        if above.isEmpty && !settings.notifyOnlyAboveThreshold {
+        let wasAbove = previous?.categories.contains { rank($0.status) > 0 } ?? true
+        if above.isEmpty && wasAbove && !settings.notifyOnlyAboveThreshold {
             out.append(Notice(id: "ok", title: "Tutto in ordine",
                               body: "Nessuna categoria sopra soglia.", categoryID: nil))
         }

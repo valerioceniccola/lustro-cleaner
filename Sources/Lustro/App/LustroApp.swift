@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         // Aperta da macOS al login: niente finestra e niente Dock, solo l'icona nella barra dei menu
-        // (per il controllo del lunedì e le notifiche). Aperta da te: finestra normale.
+        // (per il controllo automatico e le notifiche). Aperta da te: finestra normale.
         let atLogin = Self.launchedAsLoginItem && ScanSettings.load().showMenuBar
         NSApp.setActivationPolicy(atLogin ? .accessory : .regular)
         if atLogin {
@@ -102,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Con l'icona nella barra dei menu Lustro resta aperta anche senza finestre, per il controllo settimanale.
+    /// Con l'icona nella barra dei menu Lustro resta aperta anche senza finestre, per il controllo automatico.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !ScanSettings.load().showMenuBar
     }
@@ -150,7 +150,9 @@ final class AppModel {
         report?.categories.contains { $0.status == .above || $0.status == .farAbove } ?? false
     }
 
-    var scheduleRule: ScheduleRule { ScheduleRule(weekday: settings.autoCheckWeekday, hour: settings.autoCheckHour) }
+    var scheduleRule: ScheduleRule {
+        ScheduleRule(weekday: settings.autoCheckDaily ? nil : settings.autoCheckWeekday, hour: settings.autoCheckHour)
+    }
     var nextAutoCheck: Date { scheduleRule.next(after: AutoCheckDates.lastRun ?? AutoCheckDates.firstSeen) }
 
     /// `lustro://category/<id>`, `lustro://guided`, `lustro://overview`: porta alla sezione e apre la finestra.
@@ -168,18 +170,24 @@ final class AppModel {
         NSApp.activate()
     }
 
-    /// Chiamato ogni ora: se è passato l'appuntamento settimanale, analizza e manda le notifiche.
+    /// Chiamato ogni ora e al risveglio: se è passato l'appuntamento, analizza e manda le notifiche.
+    /// Non parte durante una pulizia, per non cambiare i dati sotto gli occhi.
     func autoCheckIfDue() async {
-        guard settings.autoCheck, !isScanning,
+        guard settings.autoCheck, !isScanning, guided == nil,
               scheduleRule.isDue(now: Date(), lastRun: AutoCheckDates.lastRun, firstSeen: AutoCheckDates.firstSeen) else { return }
         let previous = report
         await scan()
         AutoCheckDates.lastRun = Date()
         guard let current = report else { return }
 
-        if settings.autoCleanPackageManagers, let category = current.category("packageManagers") {
+        // Al massimo una volta a settimana anche se l'analisi è quotidiana: pulire ogni notte vorrebbe dire riscaricare tutto.
+        let cleanDue = AutoCheckDates.lastAutoClean.map { Date().timeIntervalSince($0) >= 7 * 86400 } ?? true
+        if settings.autoCleanPackageManagers, cleanDue, let category = current.category("packageManagers") {
+            AutoCheckDates.lastAutoClean = Date()
             // L'unica pulizia automatica consentita: le cache dei package manager con i comandi ufficiali.
-            let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: settings.dryRun) { _ in false }
+            let runner = ActionRunner.forCategory(category.id, settings: settings, dryRun: settings.dryRun) { bundleID in
+                !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
+            }
             let items = category.items.filter(\.preselected)
             let entries = await Task.detached { items.map(runner.execute) }.value
             try? log.append(entries)

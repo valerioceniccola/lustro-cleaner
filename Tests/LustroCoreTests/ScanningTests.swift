@@ -440,6 +440,24 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(rule.next(after: date("2026-11-09 09:59"), calendar: calendar) == date("2026-11-09 10:00"))
     }
 
+    @Test func dailyAtFourOrAtWakeUp() {
+        let rule = ScheduleRule(hour: 4)
+        #expect(rule.next(after: date("2026-11-03 16:00"), calendar: calendar) == date("2026-11-04 04:00"))
+        let last = date("2026-11-03 04:01")
+        #expect(!rule.isDue(now: date("2026-11-03 23:00"), lastRun: last, firstSeen: last, calendar: calendar))
+        #expect(rule.isDue(now: date("2026-11-04 04:05"), lastRun: last, firstSeen: last, calendar: calendar))
+        // Mac in stop di notte: parte al risveglio, e poi non di nuovo fino a domani.
+        #expect(rule.isDue(now: date("2026-11-04 08:30"), lastRun: last, firstSeen: last, calendar: calendar))
+        #expect(!rule.isDue(now: date("2026-11-04 12:00"), lastRun: date("2026-11-04 08:31"), firstSeen: last, calendar: calendar))
+    }
+
+    @Test func oldSettingsMoveToNightlyButNewChoicesStay() throws {
+        let old = try JSONDecoder().decode(ScanSettings.self, from: Data(#"{"autoCheckHour": 10, "autoCheckWeekday": 2}"#.utf8))
+        #expect(old.autoCheckDaily && old.autoCheckHour == 4)
+        let chosen = try JSONDecoder().decode(ScanSettings.self, from: Data(#"{"autoCheckHour": 22, "autoCheckDaily": false}"#.utf8))
+        #expect(!chosen.autoCheckDaily && chosen.autoCheckHour == 22)
+    }
+
     @Test func dueAfterTheAppointmentEvenIfMissed() {
         let rule = ScheduleRule(weekday: 2, hour: 10)
         let firstSeen = date("2026-11-03 16:00")
@@ -479,6 +497,23 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         let calm = NotificationPlanner.notices(previous: nil, current: report([small]),
                                                settings: ScanSettings(notifyOnlyAboveThreshold: false), lastMonthlySummary: nil)
         #expect(calm.map(\.id) == ["ok"])
+    }
+
+    @Test func aboveThresholdIsNotRepeatedEveryDay() {
+        func projects(_ gb: Int64) -> CategoryResult {
+            CategoryResult(id: "dormantProjects", title: "Progetti dormienti", summary: "",
+                           groups: [ItemGroup(id: "g", title: "g", items: [item("dormantProjects", "/p/node_modules", bytes: gb * GB.one)])],
+                           threshold: 5 * GB.one)
+        }
+        func notices(_ before: Int64, _ now: Int64, onlyAbove: Bool = true) -> [String] {
+            NotificationPlanner.notices(previous: report([projects(before)]), current: report([projects(now)]),
+                                        settings: ScanSettings(notifyOnlyAboveThreshold: onlyAbove), lastMonthlySummary: nil).map(\.id)
+        }
+        #expect(notices(1, 6) == ["above.dormantProjects"])   // ha appena superato la soglia
+        #expect(notices(6, 7) == [])                           // ci resta: niente doppioni
+        #expect(notices(6, 11) == ["above.dormantProjects"])   // peggiora: oltre il doppio
+        #expect(notices(6, 1, onlyAbove: false) == ["ok"])     // è tornata in ordine
+        #expect(notices(1, 1, onlyAbove: false) == [])         // in ordine anche ieri
     }
 
     @Test func notifiesOnlyNewLeftovers() {
