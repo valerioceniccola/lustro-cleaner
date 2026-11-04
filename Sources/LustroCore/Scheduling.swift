@@ -47,7 +47,7 @@ public enum NotificationPlanner {
         var out: [Notice] = []
 
         // Categorie sopra soglia, solo quando la situazione peggiora: l'analisi è quotidiana, e ripetere
-        // ogni mattina lo stesso avviso lo renderebbe inutile. Finché resta sopra, c'è il puntino nella barra dei menu.
+        // ogni mattina lo stesso avviso lo renderebbe inutile. Finché resta sopra, lo stato si vede nella Panoramica.
         func rank(_ s: CategoryResult.Status?) -> Int { s == .farAbove ? 2 : s == .above ? 1 : 0 }
         let above = current.categories.filter { rank($0.status) > 0 }
         for c in above where previous == nil || rank(c.status) > rank(previous?.category(c.id)?.status) {

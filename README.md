@@ -2,7 +2,7 @@
 
 App macOS personale per pulire il Mac con criterio. Specifiche: [docs/SPEC.md](docs/SPEC.md).
 
-Stato: **M5** – analisi, pulizia guidata, azioni reali (residui e file tuoi solo con backup recente), barra dei menu, controllo quotidiano e notifiche. La modalità prova è attiva di default.
+Stato: **M5** – analisi, pulizia guidata, azioni reali (residui e file tuoi solo con backup recente), controllo notturno in background e notifiche. La modalità prova è attiva di default.
 
 ```
 tools/build-app.sh --install   # crea Lustro.app firmata (Developer ID) e la installa in /Applications

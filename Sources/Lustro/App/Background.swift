@@ -5,7 +5,7 @@ import UserNotifications
 
 /// Controllo automatico: ogni ora `NSBackgroundActivityScheduler` chiede se è il momento, e lo stesso al risveglio
 /// del Mac, così se di notte dormiva l'analisi parte al mattino. L'appuntamento (default ogni giorno alle 4) è in
-/// `ScheduleRule`. Non sveglia il Mac e funziona finché Lustro resta aperta nella barra dei menu.
+/// `ScheduleRule`. Non sveglia il Mac e funziona finché Lustro resta aperta in background, anche a finestra chiusa.
 @MainActor
 final class AutoChecker {
     private var scheduler: NSBackgroundActivityScheduler?

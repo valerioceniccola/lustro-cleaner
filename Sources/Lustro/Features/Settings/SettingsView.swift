@@ -56,8 +56,8 @@ struct SettingsView: View {
                 Toggle(isOn: $model.settings.autoCheck) {
                     Text("Analizza in background")
                     Text(model.settings.autoCheck
-                         ? "Prossima analisi \(model.nextAutoCheck.formatted(date: .complete, time: .shortened)). Solo lettura, non tocca nulla. Non sveglia il Mac: se dorme, parte al risveglio."
-                         : "Spento: Lustro analizza solo quando lo chiedi tu.")
+                         ? "Prossima analisi \(model.nextAutoCheck.formatted(date: .complete, time: .shortened)). Solo lettura, non tocca nulla. Non sveglia il Mac: se dorme, parte al risveglio. Chiudendo la finestra Lustro resta attiva in background, senza icone; con ⌘Q si chiude del tutto e l'analisi si ferma."
+                         : "Spento: Lustro analizza solo quando lo chiedi tu, e chiudendo la finestra si chiude.")
                 }
                 if model.settings.autoCheck {
                     Picker("Frequenza", selection: $model.settings.autoCheckDaily) {
@@ -82,18 +82,13 @@ struct SettingsView: View {
                     Text("Al massimo una volta a settimana, dopo l'analisi in background, lancia i comandi ufficiali (npm, pnpm, CocoaPods, Homebrew…). Rispetta la modalità prova. È l'unica pulizia automatica.")
                 }
                 .disabled(!model.settings.autoCheck)
-            } header: { Text("Controllo automatico") }
-
-            Section {
-                Toggle(isOn: $model.settings.showMenuBar) {
-                    Text("Mostra nella barra dei menu")
-                    Text("Icona con lo stato (un puntino se qualcosa è sopra soglia) e accesso rapido. Serve anche al controllo in background: chiudendo la finestra Lustro resta lì.")
-                }
                 Toggle(isOn: Binding(get: { launchAtLogin }, set: { LoginItem.set($0); launchAtLogin = LoginItem.isEnabled })) {
                     Text("Apri Lustro al login")
-                    Text("Così il controllo automatico funziona anche dopo un riavvio.")
+                    Text(launchAtLogin
+                         ? "Parte in background, senza finestra e senza icone: il controllo automatico continua anche dopo un riavvio."
+                         : "Spento: dopo un riavvio il controllo automatico si ferma finché non riapri Lustro.")
                 }
-            } header: { Text("Barra dei menu e avvio") }
+            } header: { Text("Controllo automatico") }
 
             Section {
                 DaysPicker(title: "Progetti dormienti", subtitle: "Proposti se fermi da almeno",

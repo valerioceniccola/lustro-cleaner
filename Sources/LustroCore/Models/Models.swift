@@ -222,8 +222,7 @@ public struct ScanSettings: Codable, Sendable, Equatable {
     /// Voci segnate «Tieni»: non vengono più proposte (§4.4).
     public var keptPaths: [String]
 
-    // Barra dei menu, controllo periodico e notifiche (M5).
-    public var showMenuBar: Bool
+    // Controllo periodico e notifiche (M5).
     public var autoCheck: Bool
     /// Vero: ogni giorno all'ora scelta. Falso: una volta a settimana, nel giorno scelto.
     public var autoCheckDaily: Bool
@@ -246,7 +245,6 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         dryRun: Bool = true,
         thresholdsGB: [String: Int] = [:],
         keptPaths: [String] = [],
-        showMenuBar: Bool = true,
         autoCheck: Bool = true,
         autoCheckDaily: Bool = true,
         autoCheckWeekday: Int = 2,
@@ -265,7 +263,6 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         self.dryRun = dryRun
         self.thresholdsGB = thresholdsGB
         self.keptPaths = keptPaths
-        self.showMenuBar = showMenuBar
         self.autoCheck = autoCheck
         self.autoCheckDaily = autoCheckDaily
         self.autoCheckWeekday = autoCheckWeekday
@@ -289,7 +286,6 @@ public struct ScanSettings: Codable, Sendable, Equatable {
         dryRun = try c.decodeIfPresent(Bool.self, forKey: .dryRun) ?? d.dryRun
         thresholdsGB = try c.decodeIfPresent([String: Int].self, forKey: .thresholdsGB) ?? d.thresholdsGB
         keptPaths = try c.decodeIfPresent([String].self, forKey: .keptPaths) ?? d.keptPaths
-        showMenuBar = try c.decodeIfPresent(Bool.self, forKey: .showMenuBar) ?? d.showMenuBar
         autoCheck = try c.decodeIfPresent(Bool.self, forKey: .autoCheck) ?? d.autoCheck
         autoCheckWeekday = try c.decodeIfPresent(Int.self, forKey: .autoCheckWeekday) ?? d.autoCheckWeekday
         // Impostazioni salvate prima dell'analisi quotidiana: l'ora era quella del lunedì (10), si passa alla notte.

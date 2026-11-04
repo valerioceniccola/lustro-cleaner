@@ -18,18 +18,6 @@ struct LustroApp: App {
         }
         .defaultSize(width: 1100, height: 760)
 
-        // Si scrive solo se il valore cambia: SwiftUI richiama il setter a ogni disegno, e ogni scrittura
-        // su `settings` farebbe ridisegnare l'app all'infinito.
-        MenuBarExtra(isInserted: Binding(get: { model.settings.showMenuBar },
-                                         set: { if model.settings.showMenuBar != $0 { model.settings.showMenuBar = $0 } })) {
-            MenuBarView()
-                .environment(model)
-                .environment(\.locale, Locale(identifier: "it_IT"))
-        } label: {
-            MenuBarIcon().environment(model)
-        }
-        .menuBarExtraStyle(.window)
-
         Settings {
             SettingsView()
                 .environment(model)
@@ -56,24 +44,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             try? lines.joined(separator: "\n").write(to: out, atomically: true, encoding: .utf8)
             exit(0)
         }
-        // Aperta da macOS al login: niente finestra e niente Dock, solo l'icona nella barra dei menu
-        // (per il controllo automatico e le notifiche). Aperta da te: finestra normale.
-        let atLogin = Self.launchedAsLoginItem && ScanSettings.load().showMenuBar
-        NSApp.setActivationPolicy(atLogin ? .accessory : .regular)
-        if atLogin {
+        // Aperta da macOS al login: niente finestra e niente Dock, resta in background per il controllo
+        // automatico e le notifiche. Aperta da te: finestra normale. `--background` fa lo stesso a mano, per le prove.
+        let inBackground = (Self.launchedAsLoginItem || CommandLine.arguments.contains("--background"))
+            && ScanSettings.load().autoCheck
+        NSApp.setActivationPolicy(inBackground ? .accessory : .regular)
+        if inBackground {
             DispatchQueue.main.async { Self.mainWindows.forEach { $0.close() } }
         } else {
             NSApp.activate()
         }
         Notifier.shared.setUp()
-        // Finestra chiusa ma Lustro resta nella barra dei menu: via l'icona dal Dock. Si fa qui, sulla chiusura vera
+        // Finestra chiusa ma Lustro resta in background: via l'icona dal Dock. Si fa qui, sulla chiusura vera
         // della finestra, e non nelle viste SwiftUI, dove cambiare la politica fa ridisegnare tutto in un ciclo.
         NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
             let isMain = (note.object as? NSWindow).map { ObjectIdentifier($0) }
             MainActor.assumeIsolated {
                 guard let isMain, let window = NSApp.windows.first(where: { ObjectIdentifier($0) == isMain }),
                       window.identifier?.rawValue.contains("main") == true else { return }
-                if AppModel.shared.settings.showMenuBar { NSApp.setActivationPolicy(.accessory) }
+                if AppModel.shared.settings.autoCheck { NSApp.setActivationPolicy(.accessory) }
             }
         }
         MainActor.assumeIsolated {
@@ -102,9 +91,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
-    /// Con l'icona nella barra dei menu Lustro resta aperta anche senza finestre, per il controllo automatico.
+    /// Con il controllo automatico acceso Lustro resta aperta anche senza finestre. Si chiude del tutto con ⌘Q.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
-        !ScanSettings.load().showMenuBar
+        !ScanSettings.load().autoCheck
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -146,10 +135,6 @@ final class AppModel {
         if let report { try? Scanner.save(report) }
     }
 
-    var hasAboveThreshold: Bool {
-        report?.categories.contains { $0.status == .above || $0.status == .farAbove } ?? false
-    }
-
     var scheduleRule: ScheduleRule {
         ScheduleRule(weekday: settings.autoCheckDaily ? nil : settings.autoCheckWeekday, hour: settings.autoCheckHour)
     }
@@ -165,8 +150,8 @@ final class AppModel {
             pendingSelection = .guided
         default: pendingSelection = .overview
         }
-        if let openMainWindow { openMainWindow() }
         NSApp.setActivationPolicy(.regular)
+        openMainWindow?()
         NSApp.activate()
     }
 
@@ -321,16 +306,28 @@ extension View {
 struct WindowFrameAutosave: NSViewRepresentable {
     let name: String
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
-        DispatchQueue.main.async {
-            guard let window = view.window else { return }
-            // Imposta il nome e, se c'è un riquadro salvato, lo applica subito.
+    func makeNSView(context: Context) -> NSView { AutosaveView(name: name) }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    /// Il riquadro salvato si applica appena la vista entra nella finestra, prima che compaia a schermo:
+    /// farlo dopo la fa vedere per un attimo nel posto sbagliato, con uno scatto.
+    private final class AutosaveView: NSView {
+        let name: String
+
+        init(name: String) {
+            self.name = name
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("non usato") }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, window.frameAutosaveName != name else { return }
             window.setFrameUsingName(name)
             window.setFrameAutosaveName(name)
         }
-        return view
     }
-
-    func updateNSView(_ nsView: NSView, context: Context) {}
 }

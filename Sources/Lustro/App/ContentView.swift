@@ -13,6 +13,7 @@ enum SidebarItem: Hashable {
 
 struct ContentView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @State private var selection: SidebarItem? = .overview
 
     var body: some View {
@@ -61,6 +62,8 @@ struct ContentView: View {
                     OverviewView(selection: $selection)
                 }
             }
+            // Serve per riaprire la finestra dopo averla chiusa, da una notifica o facendo doppio clic sull'app.
+            .onAppear { model.openMainWindow = { openWindow(id: "main") } }
             .sheet(isPresented: Bindable(model).showEmptyTrash) { EmptyTrashSheet().environment(model) }
             .onOpenURL { model.open($0) }
             .onChange(of: model.pendingSelection, initial: true) { _, section in
