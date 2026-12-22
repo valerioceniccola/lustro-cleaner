@@ -90,14 +90,25 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
     func post(_ notices: [Notice], delay: TimeInterval? = nil) async {
         guard Self.isAvailable, !notices.isEmpty, await requestAuthorization() else { return }
         for n in notices {
-            let content = UNMutableNotificationContent()
-            content.title = n.title
-            content.body = n.body
-            content.categoryIdentifier = Self.categoryIdentifier
-            if let id = n.categoryID { content.userInfo = ["url": "lustro://category/\(id)"] }
-            let trigger = delay.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
-            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: n.id, content: content, trigger: trigger))
+            await add(id: n.id, title: n.title, body: n.body, url: n.categoryID.map { "lustro://category/\($0)" }, delay: delay)
         }
+    }
+
+    /// C'è una versione nuova e Lustro è in background: «Apri» porta alla finestra che la installa.
+    func postUpdate(version: String) async {
+        guard Self.isAvailable, await requestAuthorization() else { return }
+        await add(id: "update", title: "Lustro \(version) è disponibile", body: "Apri per vedere le novità e aggiornare.",
+                  url: "lustro://update", delay: nil)
+    }
+
+    private func add(id: String, title: String, body: String, url: String?, delay: TimeInterval?) async {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = Self.categoryIdentifier
+        if let url { content.userInfo = ["url": url] }
+        let trigger = delay.map { UNTimeIntervalNotificationTrigger(timeInterval: $0, repeats: false) }
+        try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
@@ -105,9 +116,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         switch response.actionIdentifier {
         case "later":
             // «Più tardi»: la stessa notifica torna domani.
-            let notice = Notice(id: response.notification.request.identifier, title: content.title, body: content.body,
-                                categoryID: (content.userInfo["url"] as? String).flatMap { URL(string: $0)?.lastPathComponent })
-            await post([notice], delay: 24 * 3600)
+            await add(id: response.notification.request.identifier, title: content.title, body: content.body,
+                      url: content.userInfo["url"] as? String, delay: 24 * 3600)
         case UNNotificationDismissActionIdentifier:
             break
         default:

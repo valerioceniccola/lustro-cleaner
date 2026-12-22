@@ -77,6 +77,16 @@ struct ContentView: View {
                 if !had && model.hasFullDiskAccess { Task { await model.scan() } }
             }
             .toolbar {
+                if let version = Updates.shared.availableVersion {
+                    ToolbarItem {
+                        Button { Updates.shared.check() } label: {
+                            Label("Aggiorna a \(version)", systemImage: "arrow.down.circle")
+                                .labelStyle(.titleAndIcon)
+                                .padding(.horizontal, 8)
+                        }
+                        .help("Mostra le novità e installa la nuova versione di Lustro")
+                    }
+                }
                 // In ogni sezione: si vede sempre se Lustro sta solo simulando.
                 if model.settings.dryRun {
                     ToolbarItem {

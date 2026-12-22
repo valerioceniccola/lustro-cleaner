@@ -1,0 +1,82 @@
+# Rilascio di una nuova versione di Lustro.
+# Parte a ogni push su main (e a mano da Actions › Release › Run workflow): se la versione scritta in VERSION
+# non ha ancora una Release, costruisce l'app su un Mac di GitHub, la firma, la notarizza e la pubblica come
+# "vX.Y.Z". Le app installate la vedono da sole (Sparkle). Configurazione dei segreti: docs/RELEASING.md
+name: Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# un rilascio alla volta: un push arrivato durante una pubblicazione aspetta che finisca
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # controllo veloce su Linux: c'è già una Release per questa versione?
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.v.outputs.release }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+        run: |
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          release=true
+          if [ -z "$SPARKLE_PUBLIC_KEY" ]; then
+            echo "::warning::Rilascio non ancora configurato: lancia tools/setup-release.sh sul Mac (docs/RELEASING.md)."
+            release=false
+          elif gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "La versione $VERSION è già uscita: niente da pubblicare."
+            release=false
+          fi
+          echo "release=$release" >> "$GITHUB_OUTPUT"
+
+  release:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - run: swift test
+
+      # portachiavi temporaneo con il certificato, solo per questa esecuzione
+      - name: Certificato
+        env:
+          P12: ${{ secrets.MAC_CERT_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MAC_CERT_PASSWORD }}
+        run: |
+          KC="$RUNNER_TEMP/lustro.keychain-db"; KP="$(uuidgen)"
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KP" "$KC"
+          security set-keychain-settings -lut 21600 "$KC"
+          security unlock-keychain -p "$KP" "$KC"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KC" -f pkcs12 -P "$P12_PASSWORD" -T /usr/bin/codesign >/dev/null
+          rm -f "$RUNNER_TEMP/cert.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KP" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC" | grep "Developer ID Application" \
+            || { echo "::error::Certificato Developer ID Application non trovato"; exit 1; }
+
+      - name: Build, firma, notarizzazione e pubblicazione
+        env:
+          LUSTRO_SPARKLE_PUBLIC_KEY: ${{ vars.SPARKLE_PUBLIC_KEY }}
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release.sh

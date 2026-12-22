@@ -4,6 +4,17 @@ App macOS personale per pulire il Mac con criterio. Specifiche: [docs/SPEC.md](d
 
 Stato: **M5** – analisi, pulizia guidata, azioni reali (residui e file tuoi solo con backup recente), controllo notturno in background e notifiche. La modalità prova è attiva di default.
 
+## Installare
+
+1. Scarica `Lustro-….dmg` dall'[ultima versione](https://github.com/valerioceniccola/lustro-cleaner/releases/latest).
+2. Aprilo e trascina **Lustro** in **Applicazioni**.
+3. Al primo avvio concedi l'Accesso completo al disco.
+
+Serve macOS 26 o successivo, su un Mac con chip Apple. Da lì in poi Lustro si aggiorna da sola: quando esce una versione
+nuova mostra le novità e chiede se installarla. Come si pubblica una versione: [docs/RELEASING.md](docs/RELEASING.md).
+
+## Sviluppo
+
 ```
 tools/build-app.sh --install   # crea Lustro.app firmata (Developer ID) e la installa in /Applications
 swift run Lustro            # l'app avviata da Terminale, per lo sviluppo

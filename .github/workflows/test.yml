@@ -1,0 +1,30 @@
+# Compila Lustro e lancia i test a ogni pull request.
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    # Lustro usa l'SDK di macOS 26. Mac Intel: per i test va bene e la coda è diversa da quella dei Mac Apple,
+    # che a volte non ha macchine libere. Il rilascio invece si costruisce su un Mac Apple.
+    runs-on: macos-26-intel
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - run: swift test
+      # L'app completa con una firma di prova: si vede subito se Sparkle non è al suo posto
+      - name: Lustro.app
+        run: |
+          sed 's/ --timestamp//' tools/build-app.sh > tools/build-app-ci.sh
+          LUSTRO_SIGN_IDENTITY=- LUSTRO_SPARKLE_PUBLIC_KEY="$(head -c 32 /dev/zero | base64)" bash tools/build-app-ci.sh
+          otool -L build/Lustro.app/Contents/MacOS/Lustro | grep Sparkle
+          otool -l build/Lustro.app/Contents/MacOS/Lustro | grep '@executable_path/../Frameworks'
