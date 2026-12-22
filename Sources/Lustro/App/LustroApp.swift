@@ -25,6 +25,10 @@ struct LustroApp: App {
                 .frame(width: 620, height: 640)
         }
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Controlla aggiornamenti…") { Updates.shared.check() }
+                    .disabled(!Updates.shared.canCheck)
+            }
             CommandGroup(after: .newItem) {
                 Button("Analizza ora") { Task { await model.scan() } }
                     .keyboardShortcut("r")
@@ -67,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         MainActor.assumeIsolated {
             let model = AppModel.shared
+            Updates.shared.start()
             model.autoChecker.start(model)
             Task {
                 await model.loadOrScan()
@@ -117,6 +122,10 @@ final class AppModel {
     }
     var guided: GuidedSession?
     var showEmptyTrash = false
+    /// La pulizia automatica dei package manager è in corso.
+    private var isAutoCleaning = false
+    /// Un'azione è in corso, o lo svuotamento del Cestino è aperto: un aggiornamento non può riavviare Lustro.
+    var isCleaning: Bool { isAutoCleaning || showEmptyTrash || guided?.isWorking == true }
     let log = ActionLog.standard
     /// Cambia a ogni scrittura nel registro, così la sua vista si ricarica.
     private(set) var logVersion = 0
@@ -140,7 +149,7 @@ final class AppModel {
     }
     var nextAutoCheck: Date { scheduleRule.next(after: AutoCheckDates.lastRun ?? AutoCheckDates.firstSeen) }
 
-    /// `lustro://category/<id>`, `lustro://guided`, `lustro://overview`: porta alla sezione e apre la finestra.
+    /// `lustro://category/<id>`, `lustro://guided`, `lustro://update`, `lustro://overview`: porta alla sezione e apre la finestra.
     func open(_ url: URL) {
         guard url.scheme == "lustro" else { return }
         switch url.host() {
@@ -153,6 +162,7 @@ final class AppModel {
         NSApp.setActivationPolicy(.regular)
         openMainWindow?()
         NSApp.activate()
+        if url.host() == "update" { Updates.shared.check() }
     }
 
     /// Chiamato ogni ora e al risveglio: se è passato l'appuntamento, analizza e manda le notifiche.
@@ -174,7 +184,9 @@ final class AppModel {
                 !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
             }
             let items = category.items.filter(\.preselected)
+            isAutoCleaning = true
             let entries = await Task.detached { items.map(runner.execute) }.value
+            isAutoCleaning = false
             try? log.append(entries)
             logChanged()
             let freed = entries.filter(\.isOK).reduce(0) { $0 + $1.bytes }

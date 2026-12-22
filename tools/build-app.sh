@@ -14,19 +14,23 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 BUNDLE_ID="it.valerioceniccola.lustro"
-VERSION="0.1"
+VERSION="$(tr -d '[:space:]' < VERSION)"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 IDENTITY="${LUSTRO_SIGN_IDENTITY:-Developer ID Application}"
 APP="build/Lustro.app"
+REPO="valerioceniccola/lustro-cleaner"
+# Chiave pubblica degli aggiornamenti: la passa GitHub al rilascio. Senza, l'app funziona ma non si aggiorna da sola.
+SPARKLE_PUBLIC_KEY="${LUSTRO_SPARKLE_PUBLIC_KEY:-}"
 
 echo "→ Compilo (release)…"
 swift build -c release --product Lustro
-BIN="$(swift build -c release --show-bin-path)/Lustro"
+BIN_DIR="$(swift build -c release --show-bin-path)"
 
 echo "→ Creo $APP"
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN" "$APP/Contents/MacOS/Lustro"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
+cp "$BIN_DIR/Lustro" "$APP/Contents/MacOS/Lustro"
+ditto "$BIN_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 cp Packaging/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
@@ -49,6 +53,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key>     <true/>
   <key>NSHumanReadableCopyright</key>    <string>Uso personale</string>
   <key>NSAppleEventsUsageDescription</key> <string>Lustro chiede al Finder di svuotare il Cestino quando macOS protegge alcuni elementi, come i dati di altre app.</string>
+  <key>SUFeedURL</key>                   <string>https://github.com/$REPO/releases/latest/download/appcast.xml</string>
+  <key>SUPublicEDKey</key>               <string>$SPARKLE_PUBLIC_KEY</string>
+  <key>SUEnableAutomaticChecks</key>     <true/>
+  <key>SUScheduledCheckInterval</key>    <integer>14400</integer>
+  <key>SUAllowsAutomaticUpdates</key>    <false/>
   <key>CFBundleURLTypes</key>
   <array>
     <dict>
@@ -61,8 +70,16 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 echo "→ Firmo con \"$IDENTITY\""
-codesign --force --options runtime --timestamp --entitlements Packaging/Lustro.entitlements --sign "$IDENTITY" "$APP"
-codesign --verify --strict "$APP"
+sign() { codesign --force --options runtime --timestamp --sign "$IDENTITY" "$@"; }
+# Prima i componenti di Sparkle, dall'interno verso l'esterno, poi l'app con i suoi permessi.
+SPARKLE="$APP/Contents/Frameworks/Sparkle.framework"
+sign "$SPARKLE/Versions/B/XPCServices/Installer.xpc"
+sign --preserve-metadata=entitlements "$SPARKLE/Versions/B/XPCServices/Downloader.xpc"
+sign "$SPARKLE/Versions/B/Autoupdate"
+sign "$SPARKLE/Versions/B/Updater.app"
+sign "$SPARKLE"
+sign --entitlements Packaging/Lustro.entitlements "$APP"
+codesign --verify --deep --strict "$APP"
 
 if [ "${1:-}" = "--install" ]; then
   echo "→ Installo in /Applications"

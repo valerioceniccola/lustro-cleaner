@@ -133,6 +133,27 @@ struct SettingsView: View {
             } header: { Text("Voci tenute") } footer: { Text("Valgono dalla prossima analisi.") }
 
             Section {
+                if Updates.isAvailable {
+                    Toggle(isOn: Binding(get: { Updates.shared.automaticallyChecks }, set: { Updates.shared.automaticallyChecks = $0 })) {
+                        Text("Controlla da sola se c'è una nuova versione")
+                        Text("All'avvio e ogni 4 ore, su GitHub. Prima di installare, Lustro ti chiede sempre.")
+                    }
+                }
+                LabeledContent {
+                    if Updates.isAvailable {
+                        Button("Controlla ora") { Updates.shared.check() }.disabled(!Updates.shared.canCheck)
+                    }
+                } label: {
+                    Text("Versione \(Updates.currentVersion)")
+                    if !Updates.isAvailable {
+                        Text("Compilata sul Mac: gli aggiornamenti arrivano solo alla versione scaricata da GitHub.")
+                    } else if let version = Updates.shared.availableVersion {
+                        Text("È disponibile la \(version).")
+                    }
+                }
+            } header: { Text("Aggiornamenti") }
+
+            Section {
                 Button("Ripristina le impostazioni predefinite") { model.settings = ScanSettings() }
             }
         }
