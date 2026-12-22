@@ -164,6 +164,7 @@ Ogni app ha una regola dichiarativa, in `AppCacheRules`, con: bundle ID, percors
 | **Claude** (`com.anthropic.claudefordesktop`) | `~/Library/Application Support/Claude/Cache`, `Code Cache`, `GPUCache` | `vm_bundles`, `claude-code`, `claude-code-vm`, `IndexedDB`, `Partitions` | 1 GB |
 | **Chrome** | solo avviso per `OptGuideOnDeviceModel`, che si disattiva dalle impostazioni di Chrome: `reportOnly`, escluso dal totale | tutto il profilo `Default` | — |
 | **Strumenti dev** | `~/Library/Caches/dotslash`, `ms-playwright`, `electron`, `Raspberry Pi`, `com.uaudio.ua-connect.update` | — | 1 GB |
+| **Expo** | in `~/.expo`: `ios-simulator-app-cache`, `android-apk-cache`, `expo-go`, `versions-cache`, `schema-cache`, `native-modules-cache`; `$TMPDIR/metro-cache` (spostata intera) | `~/.expo/state.json` (login), `~/.expo/codesigning` e tutto il resto di `~/.expo` | 1 GB |
 
 - Il bundle ID di Claude va verificato sul Mac reale. Se una regola non trova l'app installata, la regola **non fa nulla**.
 - Nella v1 le regole stanno nel codice. Più avanti potranno essere spostate in un file JSON, per aggiungere app senza ricompilare.

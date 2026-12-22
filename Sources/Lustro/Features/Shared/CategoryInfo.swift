@@ -57,6 +57,7 @@ enum CategoryInfo {
                 ("Spotify", "La cache di riproduzione. Mai i brani scaricati per l'ascolto offline."),
                 ("Claude", "Cache, Code Cache e GPUCache del browser interno. Mai la macchina virtuale, le sessioni e i dati."),
                 ("Strumenti di sviluppo", "dotslash, Playwright (si riscarica con npx playwright install), Electron, Raspberry Pi Imager, aggiornamenti di UA Connect."),
+                ("Expo", "Le copie scaricate di Expo Go, gli elenchi di versioni e la cache di Metro. Mai il login e i certificati in ~/.expo. La cartella .expo dei singoli progetti sta in Progetti dormienti."),
                 ("Chrome", "Solo un avviso sul modello AI: si disattiva dalle impostazioni di Chrome, non conta nel totale."),
             ] + common
         case "leftovers":
