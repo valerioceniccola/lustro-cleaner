@@ -32,7 +32,7 @@ final class Updates: NSObject {
         canCheck = c.updater.canCheckForUpdates
         observation = c.updater.observe(\.canCheckForUpdates, options: [.new]) { [weak self] _, change in
             let value = change.newValue ?? false
-            Task { @MainActor in self?.canCheck = value }
+            Task { @MainActor [weak self] in self?.canCheck = value }
         }
     }
 
