@@ -577,3 +577,28 @@ func daysAgo(_ d: Int) -> Date { Date().addingTimeInterval(TimeInterval(-d * 864
         #expect(Int(Date().timeIntervalSince(date)) / 86400 == 10)
     }
 }
+
+@Suite struct ExpoCacheTests {
+    @Test func cleansOnlyKnownCaches() {
+        let (clean, _) = AppCacheRules.expo.resolve(nil)
+        let expected = ["ios-simulator-app-cache", "android-apk-cache", "expo-go", "versions-cache", "schema-cache", "native-modules-cache"]
+            .map { Paths.inHome(".expo/\($0)").path } + [FileManager.default.temporaryDirectory.appendingPathComponent("metro-cache").path]
+        #expect(clean.map(\.url.path) == expected)
+        #expect(clean.allSatisfy { $0.safety == .regenerable })
+    }
+
+    @Test func everyCacheIsInsideTheAllowedRoots() {
+        let guardian = SafetyGuard(policy: PathPolicy(), roots: AppCachesCategory().allowedRoots)
+        for target in AppCacheRules.expo.resolve(nil).clean {
+            #expect(guardian.refusal(for: target.url) == nil, "\(target.url.path)")
+        }
+    }
+
+    @Test func loginAndCertificatesAreRefused() {
+        let guardian = SafetyGuard(policy: PathPolicy(), roots: AppCachesCategory().allowedRoots)
+        for path in [".expo", ".expo/state.json", ".expo/codesigning"] {
+            #expect(guardian.refusal(for: Paths.inHome(path)) == "fuori dalle cartelle della categoria", "\(path)")
+        }
+        #expect(guardian.refusal(for: FileManager.default.temporaryDirectory) == "fuori dalle cartelle della categoria")
+    }
+}

@@ -36,7 +36,7 @@ public struct AppCacheRule: Sendable {
 public enum AppCacheRules {
     static let lib = Paths.inHome("Library")
 
-    public static var all: [AppCacheRule] { [phpStorm, spotify, claude, devTools, chrome] }
+    public static var all: [AppCacheRule] { [phpStorm, spotify, claude, devTools, expo, chrome] }
 
     /// PhpStorm: si tengono solo le cartelle della versione installata.
     static let phpStorm = AppCacheRule(
@@ -111,6 +111,36 @@ public enum AppCacheRules {
         return (list.map { .init($0.0, caches.appendingPathComponent($0.1), note: $0.2) }, [])
     }
 
+    /// Le cache di Expo, una per una. Mai `~/.expo` intera: lì stanno anche `state.json` (il login) e `codesigning`.
+    static let expoCaches: [(title: String, name: String, note: String)] = [
+        ("Expo Go per il simulatore iOS", "ios-simulator-app-cache", "si riscarica al prossimo avvio nel simulatore"),
+        ("Expo Go per Android", "android-apk-cache", "si riscarica al prossimo avvio su Android"),
+        ("Download di Expo Go", "expo-go", "si riscaricano se servono"),
+        ("Elenco delle versioni", "versions-cache", "si riscarica da solo"),
+        ("Schemi di configurazione", "schema-cache", "si riscaricano da soli"),
+        ("Versioni dei moduli nativi", "native-modules-cache", "si riscaricano da sole"),
+    ]
+
+    static let expoHome = Paths.inHome(".expo")
+    /// La cache del bundler, comune a tutti i progetti, nella cartella temporanea dell'utente.
+    static let metroCache = FileManager.default.temporaryDirectory.appendingPathComponent("metro-cache")
+
+    /// Le uniche cartelle fuori da ~/Library in cui la categoria può agire.
+    static var expoRoots: [URL] { expoCaches.map { expoHome.appendingPathComponent($0.name) } + [metroCache] }
+
+    static let expo = AppCacheRule(
+        id: "expo", title: "Expo", bundleID: nil,
+        threshold: 1 * GB.one, mustBeClosed: false
+    ) { _ in
+        // Metro si sposta intera: svuotarla lascerebbe nel Cestino 256 cartelle dal nome illeggibile.
+        let metro = AppCacheRule.Target("Cache di Metro (bundler)", metroCache, action: .moveToTrash,
+                                        note: "si ricrea: il primo avvio dei progetti sarà più lento")
+        let downloads = expoCaches.map { AppCacheRule.Target($0.title, expoHome.appendingPathComponent($0.name), note: $0.note) }
+        return (downloads + [metro],
+                [.init("Login di Expo", expoHome.appendingPathComponent("state.json"), note: "protetto"),
+                 .init("Certificati di firma", expoHome.appendingPathComponent("codesigning"), note: "protetti")])
+    }
+
     /// Chrome: solo un avviso, fuori dal totale.
     static let chrome = AppCacheRule(
         id: "chrome", title: "Chrome", bundleID: "com.google.Chrome",
@@ -133,7 +163,7 @@ public struct AppCachesCategory: CleanupCategory {
     public init(rules: [AppCacheRule] = AppCacheRules.all) { self.rules = rules }
 
     public var allowedRoots: [URL] {
-        [Paths.inHome("Library/Caches"), Paths.inHome("Library/Application Support")]
+        [Paths.inHome("Library/Caches"), Paths.inHome("Library/Application Support")] + AppCacheRules.expoRoots
     }
 
     public func scan(settings: ScanSettings) async throws -> CategoryResult {
@@ -153,7 +183,10 @@ public struct AppCachesCategory: CleanupCategory {
             let isRunning = rule.mustBeClosed && rule.bundleID.map(running.contains) == true
 
             func items(_ targets: [AppCacheRule.Target], protected: Bool) async -> [CleanupItem] {
-                let existing = targets.filter { exists($0.url.path) && policy.allows($0.url, roots: allowedRoots) }
+                // Le voci protette si mostrano soltanto: possono stare fuori dalle radici, dove non si può agire.
+                let existing = targets.filter {
+                    exists($0.url.path) && (protected ? !policy.isExcluded($0.url) : policy.allows($0.url, roots: allowedRoots))
+                }
                 let sizes = await SizeCalculator.allocatedBytes(existing.map(\.url))
                 return zip(existing, sizes).compactMap { t, size in
                     guard let size else {
