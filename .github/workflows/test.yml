@@ -13,8 +13,9 @@ concurrency:
 
 jobs:
   test:
-    # Lustro usa l'SDK di macOS 26
-    runs-on: macos-26
+    # Lustro usa l'SDK di macOS 26. Mac Intel: per i test va bene e la coda è diversa da quella dei Mac Apple,
+    # che a volte non ha macchine libere. Il rilascio invece si costruisce su un Mac Apple.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
         with:
