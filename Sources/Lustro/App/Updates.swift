@@ -63,7 +63,7 @@ extension Updates: SPUUpdaterDelegate {
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) { availableVersion = nil }
 
-    func updater(_ updater: SPUUpdater, userDidMakeChoice choice: SPUUserUpdateChoice,
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice,
                  forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
         if choice == .skip { availableVersion = nil }
     }
